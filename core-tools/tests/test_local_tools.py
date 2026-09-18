@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "core-tools",
         "core-router",
         "core-orchestrator",
+        "core-bridge",
+        "core-android",
         "docs",
     ):
         (root / name).mkdir()
@@ -53,5 +55,52 @@ with tempfile.TemporaryDirectory() as tmp:
         print("SECRET FILE BLOCKED: OK")
     else:
         raise RuntimeError("file.read exposed .env")
+
+    import hashlib
+    old_sha = hashlib.sha256(safe.read_bytes()).hexdigest()
+    written = registry.get("file.write").handler({
+        "path": "docs/hello.txt",
+        "content": "hello bridge",
+        "expected_sha256": old_sha,
+    })
+    assert safe.read_text(encoding="utf-8") == "hello bridge"
+    assert written["backup"]
+    assert (root / written["backup"]).is_file()
+    print("HASH-GUARDED FILE WRITE + BACKUP: OK")
+
+    try:
+        registry.get("file.write").handler({
+            "path": "docs/hello.txt",
+            "content": "blind overwrite",
+        })
+    except PermissionError:
+        print("BLIND OVERWRITE BLOCKED: OK")
+    else:
+        raise RuntimeError("file.write accepted blind overwrite")
+
+    canonical = root / "core-identity" / "canonical"
+    canonical.mkdir()
+    identity = canonical / "01_CORE_IDENTITY.md"
+    identity.write_text("protected", encoding="utf-8")
+    identity_sha = hashlib.sha256(identity.read_bytes()).hexdigest()
+    try:
+        registry.get("file.write").handler({
+            "path": "core-identity/canonical/01_CORE_IDENTITY.md",
+            "content": "changed",
+            "expected_sha256": identity_sha,
+        })
+    except PermissionError:
+        print("CANONICAL WRITE BLOCKED: OK")
+    else:
+        raise RuntimeError("file.write modified canonical identity")
+
+    made = registry.get("directory.create").handler({"path": "docs/generated"})
+    assert made["created"] is True and (root / "docs/generated").is_dir()
+    created = registry.get("file.write").handler({
+        "path": "docs/generated/example.txt",
+        "content": "new file",
+    })
+    assert created["created"] is True
+    print("CONTROLLED DIRECTORY + FILE CREATE: OK")
 
 print("LOCAL TOOLS: PASS")
