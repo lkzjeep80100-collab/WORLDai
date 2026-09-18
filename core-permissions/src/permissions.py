@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any
+import uuid
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class RiskLevel(int, Enum):
+    OBSERVATION = 0
+    REVERSIBLE = 1
+    MODERATE_EXTERNAL = 2
+    SENSITIVE = 3
+    CRITICAL = 4
+
+
+class PermissionDecision(str, Enum):
+    ALLOW = "ALLOW"
+    ASK = "ASK"
+    DENY = "DENY"
+
+
+@dataclass(frozen=True)
+class ActionRequest:
+    action: str
+    risk: RiskLevel
+    actor: str = "CORE"
+
+    amount: str | None = None
+    destination: str | None = None
+    service: str | None = None
+    permission_scope: str | None = None
+    account: str | None = None
+    irreversible: bool = False
+    strategic_objective: str | None = None
+
+    affected_systems: tuple[str, ...] = field(default_factory=tuple)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    created_at: str = field(default_factory=utc_now)
+
+
+@dataclass(frozen=True)
+class Authorization:
+    """
+    Explicit authorization scope.
+
+    Authorization is exact: unspecified material properties do not
+    silently become authorized.
+    """
+    action: str
+    actor: str = "CORE"
+
+    max_risk: RiskLevel = RiskLevel.OBSERVATION
+
+    amount: str | None = None
+    destination: str | None = None
+    service: str | None = None
+    permission_scope: str | None = None
+    account: str | None = None
+    irreversible: bool = False
+    strategic_objective: str | None = None
+
+    granted_by: str = "founder"
+
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    created_at: str = field(default_factory=utc_now)
+
+
+@dataclass(frozen=True)
+class PermissionResult:
+    request_id: str
+    decision: PermissionDecision
+    reason: str
+    permission_basis: str | None
+    risk: RiskLevel
+    evaluated_at: str = field(default_factory=utc_now)
+
+
+MATERIAL_FIELDS = (
+    "amount",
+    "destination",
+    "service",
+    "permission_scope",
+    "account",
+    "strategic_objective",
+)
+
+
+class PermissionEngine:
+
+    def __init__(self) -> None:
+        self._authorizations: dict[str, Authorization] = {}
+
+    def grant(self, authorization: Authorization) -> str:
+        self._authorizations[authorization.id] = authorization
+        return authorization.id
+
+    def revoke(self, authorization_id: str) -> bool:
+        return self._authorizations.pop(
+            authorization_id,
+            None,
+        ) is not None
+
+    def get_authorization(
+        self,
+        authorization_id: str,
+    ) -> Authorization | None:
+        return self._authorizations.get(authorization_id)
+
+    def _covers(
+        self,
+        authorization: Authorization,
+        request: ActionRequest,
+    ) -> bool:
+
+        if authorization.actor != request.actor:
+            return False
+
+        if authorization.action != request.action:
+            return False
+
+        if request.risk > authorization.max_risk:
+            return False
+
+        if request.irreversible and not authorization.irreversible:
+            return False
+
+        for field_name in MATERIAL_FIELDS:
+            requested = getattr(request, field_name)
+            authorized = getattr(authorization, field_name)
+
+            # If the action introduces a material property,
+            # the authorization must explicitly cover it.
+            if requested is not None and requested != authorized:
+                return False
+
+        return True
+
+    def evaluate(
+        self,
+        request: ActionRequest,
+    ) -> PermissionResult:
+
+        # Level 4 always requires human intervention.
+        if request.risk == RiskLevel.CRITICAL:
+            return PermissionResult(
+                request_id=request.id,
+                decision=PermissionDecision.ASK,
+                reason="Critical or irreversible action requires human intervention",
+                permission_basis=None,
+                risk=request.risk,
+            )
+
+        # Levels 0 and 1 are autonomous by default when they
+        # do not claim irreversible effects.
+        if (
+            request.risk in {
+                RiskLevel.OBSERVATION,
+                RiskLevel.REVERSIBLE,
+            }
+            and not request.irreversible
+        ):
+            return PermissionResult(
+                request_id=request.id,
+                decision=PermissionDecision.ALLOW,
+                reason="Autonomous action within low-risk doctrine",
+                permission_basis="canonical-low-risk-default",
+                risk=request.risk,
+            )
+
+        # Level 2+ must be covered by existing authorization.
+        for authorization in self._authorizations.values():
+            if self._covers(authorization, request):
+                return PermissionResult(
+                    request_id=request.id,
+                    decision=PermissionDecision.ALLOW,
+                    reason="Existing authorization covers requested action",
+                    permission_basis=authorization.id,
+                    risk=request.risk,
+                )
+
+        return PermissionResult(
+            request_id=request.id,
+            decision=PermissionDecision.ASK,
+            reason="No existing authorization covers the requested scope",
+            permission_basis=None,
+            risk=request.risk,
+        )

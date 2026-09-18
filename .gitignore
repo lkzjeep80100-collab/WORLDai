@@ -20,3 +20,6 @@ core-memory/data/*-state.json
 # Python runtime
 __pycache__/
 *.pyc
+
+# CORE permission audit runtime data
+core-permissions/data/*.jsonl
