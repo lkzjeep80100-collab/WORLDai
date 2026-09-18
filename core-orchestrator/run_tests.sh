@@ -14,6 +14,8 @@ echo
 python core-orchestrator/tests/test_core_loop.py
 echo
 python core-orchestrator/tests/test_multi_step.py
+echo
+python core-orchestrator/tests/test_task_runtime.py
 
 echo
 echo "======================================"

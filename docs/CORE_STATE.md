@@ -19,7 +19,8 @@ This file is operational documentation. It is **not** a canonical identity docum
 | Brain Router | PASS (v0.2) | Deterministic single-step routing plus a narrow multi-step planner; unsupported intents do not invent actions |
 | Orchestration Loop | PASS (v0.2) | Single-step cycle plus multi-step goal → plan → several tools → verify each → synthesize → persistent result memory → listen |
 | CORE Bridge | PASS (v0.1) | Authenticated loopback HTTP transport; Level 0-2 RPC reaches the Permission Engine, while Level 3-4 stays bridge-blocked |
-| Android UI Bridge | PARTIAL / NATIVE BUILD PENDING (v0.1) | Real-phone ADB perception validated; native AccessibilityService source + authenticated loopback transport implemented; APK build/install/live native checkpoint pending |
+| Android UI Bridge | PASS (v0.1) / v0.1.1 HARDENING PENDING LIVE VERIFY | Native AccessibilityService is live-validated; v0.1.1 adds a sticky specialUse foreground keep-alive service, bridge watchdog, reboot/update receiver and battery/background settings entry point |
+| Persistent Task Runtime | IMPLEMENTED / VERIFICATION PENDING (v0.2) | Durable mission/task journal, interrupted-task recovery, WAITING_PERMISSION resume semantics, adaptive Android observation planning and persistent Termux daemon source implemented |
 
 ## CORE Tools v0.1
 
@@ -83,12 +84,13 @@ The first workflow inspects `project.status`, reads `docs/CORE_STATE.md`, reads 
 ## Known limitations
 
 - The identity verifier checks presence/readability and reports hashes, but the trusted external hash root is not yet enforced by code.
-- Event delivery is synchronous and in-process; no durable event queue/replay exists yet.
+- Event delivery is synchronous and in-process; task state is now durable, but the Event Bus itself has no durable replay log.
 - Tool audit JSONL is append-only by convention but is not cryptographically tamper-evident.
-- Brain Router remains deterministic. It supports project-status routing and one narrow multi-step WORLDai gap-analysis workflow; no LLM-backed planning/routing provider is connected yet.
-- Permission-required orchestration can pause in `ASK`, but conversational grant/resume is not implemented yet.
-- CORE Bridge v0.1 is loopback-only; Level 2 calls require signed scope authorization, and no native remote transport from ChatGPT to the phone is connected yet.
-- Android UI Bridge ADB perception was validated on the real phone; the ADB gesture checkpoint hit an Android input-injection permission boundary before the native migration. A native AccessibilityService transport is now implemented in source but has not yet been built, installed or live-validated.
+- Brain Router remains deterministic. It now supports WORLDai gap analysis plus a narrow adaptive Android observation workflow, but no LLM-backed planning/routing provider is connected yet.
+- Persistent tasks can stop in `WAITING_PERMISSION` and be explicitly resumed after a grant; conversational grant UX is not implemented yet.
+- CORE Bridge v0.1 is loopback-only; Level 2 calls still require exact signed scope authorization.
+- Native Android perception/action is live-validated. The persistent task supervisor still runs in Termux and is not yet an Android boot-persistent native service.
+- Android Keystore-backed signing and a hardware-rooted authorization chain remain future hardening work.
 
 ## Automated verification
 
@@ -124,10 +126,10 @@ python core-orchestrator/workflow_cli.py "Analyse WORLDai et dis-moi ce qu'il ma
 
 ## Next engineering step
 
-The local cycle now exists. The next hardening path is:
+Native Android control is live-validated and Runtime v0.2 source now adds durable missions, interrupted-task recovery, explicit WAITING_PERMISSION resume and an adaptive package-scoped Android observation plan. After v0.2 verification, the next hardening path is:
 
-1. add a safe grant/resume path for cycles paused in `ASK`;
-2. make multi-step planning adaptive to intermediate tool results while preserving the same permission boundary;
-3. connect an LLM-backed planner/router behind the registry, verification and permission layers;
-4. pair CORE Bridge with a secure remote/native transport without exposing its token;
-5. build/install the native Android AccessibilityService, pair it locally with Termux, pass the native perception/action checkpoint, then migrate the signing root toward Android Keystore.
+1. move founder authorization signing toward Android Keystore / hardware-backed trust;
+2. add a first-class in-app permission/grant UX without weakening exact scope checks;
+3. connect an LLM-backed planner behind the existing Registry → Permission → Verify boundary;
+4. add a durable event journal/replay layer separate from task persistence;
+5. move the task supervisor from Termux toward a native Android lifecycle/boot service while keeping Termux replaceable as a worker.

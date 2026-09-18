@@ -1,0 +1,79 @@
+# CORE Android Runtime v0.2
+
+**System:** WORLDai
+**Entity:** CORE
+**Status:** source implemented; verification pending
+**Date:** 2026-09-18
+
+This is operational infrastructure. It does not modify CORE's canonical identity.
+
+## Runtime path
+
+MISSION -> DURABLE TASK -> ROUTER/PLANNER -> PERMISSION -> TOOL -> VERIFY -> MEMORY -> TASK RESULT
+
+v0.1 proved real native Android perception/action. v0.2 adds durable missions and
+restart-safe task state above the existing Permission Engine and Tool Registry.
+
+## Persistent task states
+
+- QUEUED
+- RUNNING
+- WAITING_PERMISSION
+- COMPLETED
+- FAILED
+- UNSUPPORTED
+
+Task state lives under core-runtime/state/ and is ignored by Git. Writes are
+atomic and locally file-locked. A RUNNING task found after an interrupted
+runtime is returned to QUEUED rather than being reported as completed.
+
+WAITING_PERMISSION is durable. Resume does not bypass authorization: the task
+is planned again and the Permission Engine evaluates the new action again.
+
+## Adaptive planning
+
+The deterministic planner keeps the WORLDai project-gap workflow and adds a
+narrow adaptive Android observation workflow. CORE first observes the actual
+foreground package. Only from that verified result may it derive a second
+android.screen.observe step with the exact expected_package.
+
+That second step remains Level 2 and therefore requires a matching signed
+package-scoped authorization. If focus changes, the package guard blocks the
+stale action.
+
+Unknown goals remain UNSUPPORTED. v0.2 does not invent tools or actions.
+
+## Mission ingress
+
+core-android/src/mission_transport.py accepts only:
+- mission id
+- natural-language goal
+
+A mission cannot choose its tool, risk, actor, permission scope, shell command
+or authorization. The ingress actor is fixed to external:chatgpt.
+
+## Daemon
+
+core-android/runtime_daemon.py:
+1. acquires a single-instance lock;
+2. recovers interrupted tasks;
+3. accepts narrow mission files;
+4. executes queued tasks through CORE;
+5. persists outcomes;
+6. writes a heartbeat to core-android/state/runtime-v02.json.
+
+core-android/runtime_ctl.sh provides start, stop, status and restart.
+
+The daemon exposes no arbitrary shell transport.
+
+## Current boundary
+
+The AccessibilityService is native and system-managed while enabled. The task
+supervisor still runs in Termux in v0.2. If Android kills Termux, durable task
+state survives and interrupted work is recovered when the daemon starts again.
+
+The native Android bridge now has reboot/update recovery source in v0.1.1,
+but the Python task supervisor still lives in Termux and does not yet restart
+automatically after a full phone reboot. A later native runtime stage can move
+task supervision into the Android app and migrate authorization trust toward
+Android Keystore without changing CORE's identity.

@@ -12,9 +12,12 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
+import android.util.Log;
+
 final class BridgeServer {
     static final int PORT = 8765;
     private static final int MAX_REQUEST_CHARS = 2 * 1024 * 1024;
+    private static final String TAG = "COREBridge";
 
     private final CoreAccessibilityService service;
     private volatile boolean running;
@@ -33,6 +36,11 @@ final class BridgeServer {
         thread = new Thread(this::serve, "core-native-bridge");
         thread.start();
     }
+
+    synchronized boolean isRunning() {
+        return running && thread != null && thread.isAlive();
+    }
+
     synchronized void stop() {
         running = false;
         try {
@@ -57,12 +65,17 @@ final class BridgeServer {
                 try (Socket client = server.accept()) {
                     client.setSoTimeout(7000);
                     handleClient(client);
-                } catch (Exception ignored) {
-                    // One malformed request must not kill the bridge.
+                } catch (Exception exc) {
+                    if (running) {
+                        Log.w(TAG, "Client request failed", exc);
+                    }
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception exc) {
+            Log.e(TAG, "Bridge server failed", exc);
+        } finally {
             running = false;
+            server = null;
         }
     }
 
@@ -103,8 +116,9 @@ final class BridgeServer {
         if ("status".equals(op)) {
             return ok()
                     .put("ready", true)
-                    .put("version", "0.1.0")
-                    .put("transport", "loopback-accessibility");
+                    .put("version", "0.1.1")
+                    .put("transport", "loopback-accessibility")
+                    .put("persistent", CoreKeepAliveService.isRunning());
         }
 
         if ("pair".equals(op)) {

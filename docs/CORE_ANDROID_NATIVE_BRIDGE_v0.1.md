@@ -1,8 +1,8 @@
 # CORE Android Native Bridge v0.1
 
-**System:** WORLDai  
-**Entity:** CORE  
-**Status:** source implemented; APK build/install/live checkpoint pending  
+**System:** WORLDai
+**Entity:** CORE
+**Status:** PASS v0.1; v0.1.1 persistence hardening implemented, rebuild/install verification pending
 **Date:** 2026-09-18
 
 This is operational infrastructure. It does not modify CORE's canonical
@@ -114,11 +114,45 @@ Only a real successful device run may change this document's status to
 
 ## Current limitations
 
-- APK has not yet been built or installed on the real phone.
-- Accessibility must be enabled manually by the user once.
+- APK build/install/pairing/live checkpoint are validated on the real phone.
+- Accessibility must still be enabled manually by the user once.
 - Some secure windows can refuse screenshot capture by Android design.
 - A user or OS can disable the AccessibilityService at any time.
 - The native token is file-backed on the Termux side; Android Keystore-backed
   authorization remains a later hardening step.
 - The complete CORE runtime is still in Termux; only the Android UI boundary
   is native in v0.1.
+
+## v0.1.1 persistence hardening
+
+The Android app now adds a user-visible foreground keep-alive service using
+the Android `specialUse` foreground-service type. The manifest declares
+`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, and a service-level
+`PROPERTY_SPECIAL_USE_FGS_SUBTYPE` explanation.
+
+The keep-alive service is `START_STICKY`, survives task removal, posts an
+ongoing notification, and runs a five-second watchdog. The watchdog asks the
+AccessibilityService to restart the loopback BridgeServer if its thread has
+stopped.
+
+The app also registers `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` handling
+so it can request the keep-alive service again after reboot or an app update.
+The main activity now exposes both AccessibilityService and persistent-service
+status and links to Android battery/background settings.
+
+This hardening does not bypass Accessibility consent, package guards, bridge
+authentication, or CORE's Permission Engine.
+
+## Stable debug signing and release
+
+`core-android/setup_signing.sh` creates a stable local debug signing key under
+the Git-ignored Android state directory and uploads only the encoded key and
+password to GitHub Actions secrets. The key itself is never committed.
+
+`core-android/release_v011.sh` runs the full local verification suite, stages
+only the Runtime v0.2 / Android v0.1.1 release files, pushes them, waits for CI,
+downloads the signed APK artifact, and opens the Android package installer.
+
+The already-installed v0.1 APK was produced before stable signing was set up,
+so the first v0.1.1 install may require one uninstall/reinstall if Android
+reports a signing-certificate mismatch. Builds after that use the stable key.

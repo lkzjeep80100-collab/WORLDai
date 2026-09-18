@@ -75,6 +75,22 @@ jobs:
         with:
           gradle-version: "9.6.0"
 
+      - name: Prepare stable CORE debug signing key
+        shell: bash
+        env:
+          CORE_ANDROID_KEYSTORE_B64: ${{ secrets.CORE_ANDROID_KEYSTORE_B64 }}
+          CORE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.CORE_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z "$CORE_ANDROID_KEYSTORE_B64" || -z "$CORE_ANDROID_KEYSTORE_PASSWORD" ]]; then
+            echo "Stable signing secrets unavailable; using Gradle default debug signing."
+            exit 0
+          fi
+          KEYSTORE="$RUNNER_TEMP/core-android-debug.jks"
+          printf '%s' "$CORE_ANDROID_KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          echo "CORE_ANDROID_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "CORE_ANDROID_KEYSTORE_PASSWORD=$CORE_ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+
       - name: Build CORE Android native debug APK
         run: gradle -p core-android/native :app:assembleDebug
 

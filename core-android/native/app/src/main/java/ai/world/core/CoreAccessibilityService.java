@@ -29,13 +29,37 @@ public final class CoreAccessibilityService extends AccessibilityService {
     static boolean isConnected() {
         return INSTANCE != null;
     }
+
+    static void ensureBridgeAlive() {
+        CoreAccessibilityService service = INSTANCE;
+        if (service != null) {
+            service.ensureBridge();
+        }
+    }
+
+    private synchronized void ensureBridge() {
+        if (bridge == null || !bridge.isRunning()) {
+            if (bridge != null) {
+                bridge.stop();
+            }
+            bridge = new BridgeServer(this);
+            bridge.start();
+        }
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
         INSTANCE = this;
         TokenStore.getOrCreateToken(this);
-        bridge = new BridgeServer(this);
-        bridge.start();
+        try {
+            startForegroundService(
+                    new Intent(this, CoreKeepAliveService.class)
+            );
+        } catch (RuntimeException ignored) {
+            // MainActivity can start it when foreground-service launch is restricted.
+        }
+        ensureBridge();
     }
 
     @Override

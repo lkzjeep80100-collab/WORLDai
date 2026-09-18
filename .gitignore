@@ -31,3 +31,13 @@ core-tools/data/*.jsonl
 core-permissions/state/
 core-permissions/data/authorizations*.jsonl
 *.authority.key
+
+# CORE Bridge authentication/runtime state
+core-bridge/state/
+core-tools/data/backups/
+
+# CORE Android observation/runtime state
+core-android/state/
+
+# CORE persistent runtime task state
+core-runtime/state/

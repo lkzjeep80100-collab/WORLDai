@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any
 import json
@@ -147,6 +147,7 @@ class MultiStepLoop:
 
     def _synthesize(
         self,
+        plan: WorkflowPlan,
         step_results: list[WorkflowStepResult],
     ) -> dict[str, Any]:
         outputs = {
@@ -154,6 +155,37 @@ class MultiStepLoop:
             for item in step_results
             if item.tool_result.status == ToolStatus.COMPLETED
         }
+
+        if plan.intent.value == "INSPECT_ANDROID_SCREEN":
+            foreground = outputs.get("android.foreground.package") or {}
+            observed = outputs.get("android.screen.observe") or {}
+            package = (
+                foreground.get("package")
+                if isinstance(foreground, dict)
+                else None
+            )
+            return {
+                "foreground_package": package,
+                "observed": bool(
+                    isinstance(observed, dict)
+                    and observed.get("package") == package
+                ),
+                "node_count": (
+                    observed.get("node_count")
+                    if isinstance(observed, dict)
+                    else None
+                ),
+                "screenshot_sha256": (
+                    observed.get("screenshot_sha256")
+                    if isinstance(observed, dict)
+                    else None
+                ),
+                "completed_steps": len(step_results),
+                "conclusion": (
+                    "Foreground Android package was observed through the "
+                    "package-scoped native screen observation path."
+                ),
+            }
 
         project = outputs.get("project.status") or {}
         organs = project.get("organs", {}) if isinstance(project, dict) else {}
@@ -266,8 +298,13 @@ class MultiStepLoop:
             )
 
         completed: list[WorkflowStepResult] = []
+        pending = list(plan.steps)
+        cursor = 0
 
-        for index, step in enumerate(plan.steps, start=1):
+        while cursor < len(pending):
+            index = cursor + 1
+            step = pending[cursor]
+
             if self.runtime.lifecycle.state == CoreState.LISTEN:
                 self.runtime.transition(CoreState.THINK)
             if self.runtime.lifecycle.state != CoreState.THINK:
@@ -296,22 +333,61 @@ class MultiStepLoop:
                 )
             )
 
+            effective_plan = replace(plan, steps=tuple(pending))
             if result.status == ToolStatus.PERMISSION_REQUIRED:
                 return WorkflowResult(
                     status=WorkflowStatus.PERMISSION_REQUIRED,
                     goal=goal,
-                    plan=plan,
+                    plan=effective_plan,
                     steps=tuple(completed),
                 )
             if result.status != ToolStatus.COMPLETED:
                 return WorkflowResult(
                     status=WorkflowStatus.FAILED,
                     goal=goal,
-                    plan=plan,
+                    plan=effective_plan,
                     steps=tuple(completed),
                 )
 
-        summary = self._synthesize(completed)
+            additions = self.planner.continue_plan(
+                plan,
+                (
+                    {
+                        "tool": item.tool_result.tool,
+                        "output": item.tool_result.output,
+                    }
+                    for item in completed
+                    if item.tool_result.status == ToolStatus.COMPLETED
+                ),
+            )
+            existing = {
+                (
+                    item.tool_name,
+                    json.dumps(
+                        item.arguments,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                    ),
+                )
+                for item in pending
+            }
+            for addition in additions:
+                key = (
+                    addition.tool_name,
+                    json.dumps(
+                        addition.arguments,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                    ),
+                )
+                if key not in existing:
+                    pending.append(addition)
+                    existing.add(key)
+
+            cursor += 1
+
+        effective_plan = replace(plan, steps=tuple(pending))
+        summary = self._synthesize(effective_plan, completed)
         final = self.memory_engine.create_record(
             domain="RESULTS",
             layer="operational",
@@ -360,7 +436,7 @@ class MultiStepLoop:
         return WorkflowResult(
             status=WorkflowStatus.COMPLETED,
             goal=goal,
-            plan=plan,
+            plan=effective_plan,
             steps=tuple(completed),
             summary=summary,
             memory_record_id=final.id,

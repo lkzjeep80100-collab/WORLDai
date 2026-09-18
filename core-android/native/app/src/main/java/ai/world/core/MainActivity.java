@@ -1,10 +1,13 @@
 package ai.world.core;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
@@ -19,6 +22,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        requestNotificationPermission();
+        startKeepAlive();
         setContentView(buildUi());
     }
 
@@ -60,6 +65,17 @@ public final class MainActivity extends Activity {
         );
         root.addView(accessibility);
 
+        Button battery = new Button(this);
+        battery.setText("Réglages batterie / arrière-plan");
+        battery.setOnClickListener(v ->
+                startActivity(
+                        new Intent(
+                                Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                        )
+                )
+        );
+        root.addView(battery);
+
         TextView pairLabel = new TextView(this);
         pairLabel.setText("Code d'association local (5 minutes) :");
         pairLabel.setPadding(0, 32, 0, 8);
@@ -97,12 +113,37 @@ public final class MainActivity extends Activity {
         root.addView(note);
         return root;
     }
+
+    private void requestNotificationPermission() {
+        if (
+                Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    2001
+            );
+        }
+    }
+
+    private void startKeepAlive() {
+        Intent intent = new Intent(this, CoreKeepAliveService.class);
+        try {
+            startForegroundService(intent);
+        } catch (RuntimeException ignored) {
+            // UI remains usable; status will expose whether the bridge is active.
+        }
+    }
+
     private void refreshStatus() {
         boolean active = CoreAccessibilityService.isConnected();
+        boolean persistent = CoreKeepAliveService.isRunning();
         status.setText(
-                active
-                        ? "Service d'accessibilité : ACTIF"
-                        : "Service d'accessibilité : INACTIF"
+                "Service d'accessibilité : "
+                        + (active ? "ACTIF" : "INACTIF")
+                        + "\nService persistant : "
+                        + (persistent ? "ACTIF" : "INACTIF")
         );
     }
 
