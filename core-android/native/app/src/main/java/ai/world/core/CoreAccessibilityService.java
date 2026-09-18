@@ -108,13 +108,13 @@ public final class CoreAccessibilityService extends AccessibilityService {
     }
 
     private static String attr(String name, String value) {
-        return " " + name + "="" + xmlEscape(value) + """;
+        return " " + name + "=\"" + xmlEscape(value) + "\"";
     }
 
     private static String xmlEscape(String value) {
         return value
                 .replace("&", "&amp;")
-                .replace(""", "&quot;")
+                .replace("\"", "&quot;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;");
     }
