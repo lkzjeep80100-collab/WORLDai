@@ -4,16 +4,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT/.."
 
-export PYTHONPATH="$PWD/core-orchestrator/src:$PWD/core-router/src:$PWD/core-tools/src:$PWD/core-permissions/src:$PWD/core-runtime/src:$PWD/core-memory/src:$PWD/core-memory/adapters${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$PWD/core-android/src:$PWD/core-orchestrator/src:$PWD/core-router/src:$PWD/core-tools/src:$PWD/core-permissions/src:$PWD/core-runtime/src:$PWD/core-memory/src:$PWD/core-memory/adapters${PYTHONPATH:+:$PYTHONPATH}"
 
 echo "======================================"
-echo " CORE END-TO-END LOOP TEST SUITE"
+echo " CORE ORCHESTRATION TEST SUITE"
 echo "======================================"
 echo
 
 python core-orchestrator/tests/test_core_loop.py
+echo
+python core-orchestrator/tests/test_multi_step.py
 
 echo
 echo "======================================"
-echo " CORE END-TO-END LOOP: ALL TESTS PASSED"
+echo " CORE ORCHESTRATION: ALL TESTS PASSED"
 echo "======================================"

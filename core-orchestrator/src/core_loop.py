@@ -66,7 +66,7 @@ class CoreLoop:
         # Persistence must never accidentally serialize executable objects.
         return json.loads(json.dumps(value, ensure_ascii=False, default=repr))
 
-    def _rememberer(self, message: str, plan: RoutePlan):
+    def _rememberer(self, message: str, plan: RoutePlan, actor: str):
         def remember(result: ToolExecutionResult) -> str:
             domain = "RESULTS" if result.status == ToolStatus.COMPLETED else "FAILURES"
             record = self.memory_engine.create_record(
@@ -75,6 +75,7 @@ class CoreLoop:
                 title=f"{result.tool}: {result.status.value.lower()}",
                 value={
                     "message": message,
+                    "actor": actor,
                     "route_id": plan.id,
                     "intent": plan.intent.value,
                     "tool": result.tool,
@@ -103,7 +104,13 @@ class CoreLoop:
 
         return remember
 
-    def handle_message(self, message: str) -> CoreLoopResult:
+    def handle_message(
+        self,
+        message: str,
+        *,
+        actor: str = "CORE",
+        source: str = "user",
+    ) -> CoreLoopResult:
         if not isinstance(message, str) or not message.strip():
             raise ValueError("message must be a non-empty string")
         if not self.runtime.running:
@@ -116,8 +123,8 @@ class CoreLoop:
 
         self.runtime.emit(
             EventType.MESSAGE,
-            payload={"text": message},
-            source="user",
+            payload={"text": message, "actor": actor},
+            source=source,
         )
         self.runtime.transition(CoreState.THINK)
 
@@ -152,7 +159,8 @@ class CoreLoop:
         tool_result = self.executor.execute(
             plan.tool_name,
             arguments=plan.arguments,
-            rememberer=self._rememberer(message, plan),
+            actor=actor,
+            rememberer=self._rememberer(message, plan, actor),
         )
 
         status_map = {
