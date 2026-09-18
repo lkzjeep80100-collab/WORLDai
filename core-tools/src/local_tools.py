@@ -63,6 +63,8 @@ def build_default_registry(project_root: str | Path) -> ToolRegistry:
             "runtime": root / "core-runtime",
             "permissions": root / "core-permissions",
             "tools": root / "core-tools",
+            "router": root / "core-router",
+            "orchestrator": root / "core-orchestrator",
             "docs": root / "docs",
         }
         organs = {name: path.is_dir() for name, path in expected.items()}

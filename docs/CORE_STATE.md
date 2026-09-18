@@ -16,8 +16,9 @@ This file is operational documentation. It is **not** a canonical identity docum
 | Runtime | PASS | Lifecycle `SLEEP → LISTEN → THINK → PLAN → ASK → ACT → VERIFY → REMEMBER`, synchronous Event Bus |
 | Permissions | PASS | Risk levels 0–4, `ASK ONCE THEN EXECUTE`, signed persistent grants, revocation/expiry, non-expanding scope, external-data isolation, JSONL audit |
 | Tools | PASS (v0.1) | Registry, definition-owned risk, permission gate, executor, verification, audit and runtime events |
-| Brain Router | NOT IMPLEMENTED | Planned after tools |
-| Android Bridge | NOT IMPLEMENTED | Planned after router/runtime hardening |
+| Brain Router | PASS (v0.1) | Deterministic intent routing to registered tools; unsupported intents do not invent actions |
+| Orchestration Loop | PASS (v0.1) | Message → memory context → router → permission → tool → verify → persistent result memory → listen |
+| Android Bridge | NOT IMPLEMENTED | Planned after loop/runtime hardening |
 
 ## CORE Tools v0.1
 
@@ -62,13 +63,23 @@ Higher-risk authorization grants are no longer accepted as raw in-process `Autho
 
 The current signing key is file-backed and local to the Termux prototype. This protects against accidental/raw self-authorization and detects grant tampering, but it is **not** a hardware security boundary and is not rollback-proof against a fully compromised device. The native Android runtime should migrate signing/verification to Android Keystore or another hardware-backed trust mechanism.
 
+## Brain Router and end-to-end loop
+
+Brain Router v0.1 is intentionally deterministic. The first supported intent is a request for the current WORLDai project status, routed to `project.status`. The composition layer in `core-orchestrator` now executes a real complete local cycle:
+
+`MESSAGE → MEMORY CONTEXT → THINK → ROUTE → PLAN → PERMISSION → TOOL → VERIFY → REMEMBER → LISTEN`
+
+Verified tool results are persisted in SQLite CORE Memory before the cycle returns to `LISTEN`. The loop emits `ROUTE_SELECTED`, `MEMORY_RECORDED` and `CYCLE_COMPLETED` events. Unsupported intents return safely without inventing tool calls. See `docs/CORE_LOOP_v0.1.md`.
+
 ## Known limitations
 
 - `identity_authorized=True` in the memory engine remains a temporary software guard and is not yet backed by the new authorization proof.
 - The identity verifier checks presence/readability and reports hashes, but the trusted external hash root is not yet enforced by code.
 - Event delivery is synchronous and in-process; no durable event queue/replay exists yet.
 - Tool audit JSONL is append-only by convention but is not cryptographically tamper-evident.
-- No Brain Router or native Android bridge is connected yet.
+- Brain Router v0.1 is deterministic and currently supports only the project-status intent; no LLM-backed routing provider is connected yet.
+- Permission-required orchestration can pause in `ASK`, but conversational grant/resume is not implemented yet.
+- No native Android bridge is connected yet.
 
 ## Automated verification
 
@@ -84,13 +95,21 @@ bash core-memory/run_tests.sh
 bash core-runtime/run_tests.sh
 bash core-permissions/run_tests.sh
 bash core-tools/run_tests.sh
+bash core-router/run_tests.sh
+bash core-orchestrator/run_tests.sh
+```
+
+Run the first complete live local cycle:
+
+```bash
+python core-orchestrator/cli.py "Donne-moi l’état du projet WORLDai"
 ```
 
 ## Next engineering step
 
-Harden the authorization boundary before adding higher-risk tools:
+The local cycle now exists. The next hardening path is:
 
 1. replace `identity_authorized=True` with a proof/permit derived from the signed authorization boundary;
-2. keep the signing authority out of model/tool-call reach and migrate it to Android Keystore in the native runtime;
-3. then build Brain Router and additional narrowly scoped tools;
-4. finally Android-native bridge/runtime integration.
+2. add a safe grant/resume path for cycles paused in `ASK`;
+3. expand Brain Router behind the same registry/permission boundary, then add narrowly scoped tools;
+4. move the signing root to Android Keystore and connect the native Android bridge.

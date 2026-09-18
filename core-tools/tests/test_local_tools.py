@@ -20,6 +20,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "core-runtime",
         "core-permissions",
         "core-tools",
+        "core-router",
+        "core-orchestrator",
         "docs",
     ):
         (root / name).mkdir()

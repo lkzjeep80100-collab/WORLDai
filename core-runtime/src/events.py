@@ -28,6 +28,11 @@ class EventType(str, Enum):
     TOOL_COMPLETED = "TOOL_COMPLETED"
     TOOL_FAILED = "TOOL_FAILED"
 
+    ROUTE_SELECTED = "ROUTE_SELECTED"
+    ROUTE_UNSUPPORTED = "ROUTE_UNSUPPORTED"
+    MEMORY_RECORDED = "MEMORY_RECORDED"
+    CYCLE_COMPLETED = "CYCLE_COMPLETED"
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()

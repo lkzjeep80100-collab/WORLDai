@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Any
+from typing import Any, Callable
 
 from audit import AuditLog, AuditRecord
 from events import EventType
@@ -23,6 +23,9 @@ class ToolExecutionStateError(RuntimeError):
     pass
 
 
+Rememberer = Callable[["ToolExecutionResult"], str | None]
+
+
 @dataclass(frozen=True)
 class ToolExecutionResult:
     tool: str
@@ -31,6 +34,7 @@ class ToolExecutionResult:
     output: Any = None
     verification: str = "not-run"
     error: str | None = None
+    memory_record_id: str | None = None
 
 
 class ToolExecutor:
@@ -56,11 +60,26 @@ class ToolExecutor:
     def _emit(self, event_type: EventType, payload: dict[str, Any]) -> None:
         self.runtime.emit(event_type, payload=payload, source="core-tools")
 
-    def _finish_cycle(self) -> None:
+    def _finish_cycle(
+        self,
+        result: ToolExecutionResult,
+        rememberer: Rememberer | None,
+    ) -> ToolExecutionResult:
         if self.runtime.lifecycle.state == CoreState.VERIFY:
             self.runtime.transition(CoreState.REMEMBER)
+
+        memory_record_id = None
         if self.runtime.lifecycle.state == CoreState.REMEMBER:
-            self.runtime.transition(CoreState.LISTEN)
+            try:
+                if rememberer is not None:
+                    memory_record_id = rememberer(result)
+            finally:
+                # Even if persistence fails, do not strand the lifecycle in REMEMBER.
+                self.runtime.transition(CoreState.LISTEN)
+
+        if memory_record_id is not None:
+            return replace(result, memory_record_id=memory_record_id)
+        return result
 
     def execute(
         self,
@@ -68,6 +87,7 @@ class ToolExecutor:
         *,
         arguments: dict[str, Any] | None = None,
         actor: str = "CORE",
+        rememberer: Rememberer | None = None,
     ) -> ToolExecutionResult:
         if not self.runtime.running:
             raise ToolExecutionStateError("CORE runtime must be running before tool execution")
@@ -181,14 +201,14 @@ class ToolExecutor:
                 EventType.TOOL_FAILED,
                 {"tool": definition.name, "request_id": request.id, "error": str(exc)},
             )
-            self._finish_cycle()
-            return ToolExecutionResult(
+            result = ToolExecutionResult(
                 tool=definition.name,
                 status=ToolStatus.FAILED,
                 permission=permission,
                 verification=verification,
                 error=str(exc),
             )
+            return self._finish_cycle(result, rememberer)
 
         self.runtime.transition(CoreState.VERIFY)
         verification_result = definition.verifier(arguments, output)
@@ -213,8 +233,7 @@ class ToolExecutor:
                     "verification": verification_result.detail,
                 },
             )
-            self._finish_cycle()
-            return ToolExecutionResult(
+            result = ToolExecutionResult(
                 tool=definition.name,
                 status=ToolStatus.FAILED,
                 permission=permission,
@@ -222,6 +241,7 @@ class ToolExecutor:
                 verification=verification_result.detail,
                 error="verification_failed",
             )
+            return self._finish_cycle(result, rememberer)
 
         self.audit.append(
             AuditRecord(
@@ -241,12 +261,11 @@ class ToolExecutor:
                 "verification": verification_result.detail,
             },
         )
-        self._finish_cycle()
-
-        return ToolExecutionResult(
+        result = ToolExecutionResult(
             tool=definition.name,
             status=ToolStatus.COMPLETED,
             permission=permission,
             output=output,
             verification=verification_result.detail,
         )
+        return self._finish_cycle(result, rememberer)

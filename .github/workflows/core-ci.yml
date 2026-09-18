@@ -35,3 +35,9 @@ jobs:
 
       - name: Test tools
         run: bash core-tools/run_tests.sh
+
+      - name: Test brain router
+        run: bash core-router/run_tests.sh
+
+      - name: Test end-to-end CORE loop
+        run: bash core-orchestrator/run_tests.sh
