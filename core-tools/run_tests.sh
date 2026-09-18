@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT/.."
+
+export PYTHONPATH="$PWD/core-tools/src:$PWD/core-permissions/src:$PWD/core-runtime/src${PYTHONPATH:+:$PYTHONPATH}"
+
+echo "======================================"
+echo " CORE TOOLS TEST SUITE"
+echo "======================================"
+echo
+
+python core-tools/tests/test_registry.py
+
+echo
+python core-tools/tests/test_local_tools.py
+
+echo
+python core-tools/tests/test_executor.py
+
+echo
+echo "======================================"
+echo " CORE TOOLS: ALL TESTS PASSED"
+echo "======================================"

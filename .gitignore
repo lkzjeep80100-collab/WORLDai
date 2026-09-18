@@ -23,3 +23,6 @@ __pycache__/
 
 # CORE permission audit runtime data
 core-permissions/data/*.jsonl
+
+# CORE tool audit runtime data
+core-tools/data/*.jsonl

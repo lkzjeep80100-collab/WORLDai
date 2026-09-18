@@ -22,6 +22,12 @@ class EventType(str, Enum):
     RUNTIME_STOPPED = "RUNTIME_STOPPED"
     STATE_CHANGED = "STATE_CHANGED"
 
+    TOOL_REQUESTED = "TOOL_REQUESTED"
+    TOOL_ALLOWED = "TOOL_ALLOWED"
+    TOOL_PERMISSION_REQUIRED = "TOOL_PERMISSION_REQUIRED"
+    TOOL_COMPLETED = "TOOL_COMPLETED"
+    TOOL_FAILED = "TOOL_FAILED"
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
