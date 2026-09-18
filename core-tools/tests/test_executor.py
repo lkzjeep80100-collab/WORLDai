@@ -11,6 +11,8 @@ for path in (
     sys.path.insert(0, str(path))
 
 from audit import AuditLog
+from authority import AuthorizationAuthority
+from authorization_store import SignedAuthorizationStore
 from events import EventType
 from executor import ToolExecutor, ToolStatus
 from lifecycle import CoreState
@@ -30,7 +32,11 @@ def plan(runtime):
 with tempfile.TemporaryDirectory() as tmp:
     audit = AuditLog(Path(tmp) / "audit.jsonl")
     runtime = CoreRuntime()
-    permissions = PermissionEngine()
+    authority = AuthorizationAuthority.open_or_create(Path(tmp) / "authority.key")
+    authorization_store = SignedAuthorizationStore(
+        Path(tmp) / "authorizations.jsonl", authority=authority
+    )
+    permissions = PermissionEngine(authorization_store)
     registry = build_default_registry(ROOT)
     observed = []
     runtime.events.subscribe_all(observed.append)
@@ -98,12 +104,14 @@ with tempfile.TemporaryDirectory() as tmp:
     assert runtime.lifecycle.state == CoreState.ASK
     print("UNAUTHORIZED TOOL NOT EXECUTED: OK")
 
-    permissions.grant(
-        Authorization(
-            action="workflow.change",
-            max_risk=RiskLevel.MODERATE_EXTERNAL,
-            service="service-A",
-            granted_by="founder",
+    authorization_store.install(
+        authority.issue(
+            Authorization(
+                action="workflow.change",
+                max_risk=RiskLevel.MODERATE_EXTERNAL,
+                service="service-A",
+                granted_by="founder",
+            )
         )
     )
     allowed = guarded_executor.execute("workflow.change", arguments={"service": "service-A"})

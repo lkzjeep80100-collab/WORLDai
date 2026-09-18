@@ -1,10 +1,13 @@
 from pathlib import Path
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 sys.path.insert(0, str(SRC))
 
+from authority import AuthorizationAuthority
+from authorization_store import SignedAuthorizationStore
 from permissions import (
     ActionRequest,
     Authorization,
@@ -14,7 +17,11 @@ from permissions import (
 )
 
 
-engine = PermissionEngine()
+_tmp = tempfile.TemporaryDirectory()
+_tmp_path = Path(_tmp.name)
+authority = AuthorizationAuthority.open_or_create(_tmp_path / "authority.key")
+store = SignedAuthorizationStore(_tmp_path / "authorizations.jsonl", authority=authority)
+engine = PermissionEngine(store)
 
 
 # Level 0: autonomous.
@@ -56,7 +63,7 @@ authorization = Authorization(
     granted_by="founder",
 )
 
-auth_id = engine.grant(authorization)
+auth_id = store.install(authority.issue(authorization))
 
 result = engine.evaluate(workflow)
 
@@ -97,7 +104,7 @@ payment_auth = Authorization(
     granted_by="founder",
 )
 
-engine.grant(payment_auth)
+store.install(authority.issue(payment_auth))
 
 assert engine.evaluate(money).decision == PermissionDecision.ALLOW
 print("LEVEL 3 EXPLICIT AUTHORIZATION: OK")
@@ -128,7 +135,7 @@ critical_auth = Authorization(
     granted_by="founder",
 )
 
-engine.grant(critical_auth)
+store.install(authority.issue(critical_auth))
 
 critical = ActionRequest(
     action="destroy_infrastructure",

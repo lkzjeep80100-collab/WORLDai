@@ -93,26 +93,41 @@ MATERIAL_FIELDS = (
 )
 
 
+class DirectAuthorizationGrantDisabled(PermissionError):
+    pass
+
+
 class PermissionEngine:
 
-    def __init__(self) -> None:
-        self._authorizations: dict[str, Authorization] = {}
+    def __init__(self, authorization_store=None) -> None:
+        self.authorization_store = authorization_store
 
     def grant(self, authorization: Authorization) -> str:
-        self._authorizations[authorization.id] = authorization
-        return authorization.id
+        raise DirectAuthorizationGrantDisabled(
+            "Raw Authorization objects cannot be granted directly; "
+            "install a signed authorization through the authorization store"
+        )
 
     def revoke(self, authorization_id: str) -> bool:
-        return self._authorizations.pop(
-            authorization_id,
-            None,
-        ) is not None
+        if self.authorization_store is None:
+            return False
+        return self.authorization_store.revoke(authorization_id)
 
     def get_authorization(
         self,
         authorization_id: str,
     ) -> Authorization | None:
-        return self._authorizations.get(authorization_id)
+        if self.authorization_store is None:
+            return None
+        entry = self.authorization_store.get(authorization_id)
+        if entry is None or entry.revoked:
+            return None
+        return entry.signed.authorization
+
+    def _authorizations(self) -> tuple[Authorization, ...]:
+        if self.authorization_store is None:
+            return ()
+        return self.authorization_store.active_authorizations()
 
     def _covers(
         self,
@@ -176,7 +191,7 @@ class PermissionEngine:
             )
 
         # Level 2+ must be covered by existing authorization.
-        for authorization in self._authorizations.values():
+        for authorization in self._authorizations():
             if self._covers(authorization, request):
                 return PermissionResult(
                     request_id=request.id,

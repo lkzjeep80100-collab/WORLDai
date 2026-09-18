@@ -26,3 +26,8 @@ core-permissions/data/*.jsonl
 
 # CORE tool audit runtime data
 core-tools/data/*.jsonl
+
+# CORE authorization trust material / live state
+core-permissions/state/
+core-permissions/data/authorizations*.jsonl
+*.authority.key
