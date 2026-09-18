@@ -15,6 +15,9 @@ echo
 python core-permissions/tests/test_authorization_trust.py
 
 echo
+python core-permissions/tests/test_identity_memory_authorization.py
+
+echo
 python core-permissions/tests/test_security.py
 
 echo
