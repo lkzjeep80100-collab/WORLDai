@@ -16,9 +16,10 @@ This file is operational documentation. It is **not** a canonical identity docum
 | Runtime | PASS | Lifecycle `SLEEP → LISTEN → THINK → PLAN → ASK → ACT → VERIFY → REMEMBER`, synchronous Event Bus |
 | Permissions | PASS | Risk levels 0–4, `ASK ONCE THEN EXECUTE`, signed persistent grants, revocation/expiry, non-expanding scope, external-data isolation, JSONL audit |
 | Tools | PASS (v0.1) | Registry, definition-owned risk, permission gate, executor, verification, audit and runtime events |
-| Brain Router | PASS (v0.1) | Deterministic intent routing to registered tools; unsupported intents do not invent actions |
-| Orchestration Loop | PASS (v0.1) | Message → memory context → router → permission → tool → verify → persistent result memory → listen |
-| Android Bridge | NOT IMPLEMENTED | Planned after loop/runtime hardening |
+| Brain Router | PASS (v0.2) | Deterministic single-step routing plus a narrow multi-step planner; unsupported intents do not invent actions |
+| Orchestration Loop | PASS (v0.2) | Single-step cycle plus multi-step goal → plan → several tools → verify each → synthesize → persistent result memory → listen |
+| CORE Bridge | PASS (v0.1) | Authenticated loopback HTTP transport; Level 0-2 RPC reaches the Permission Engine, while Level 3-4 stays bridge-blocked |
+| Android UI Bridge | PARTIAL / NATIVE BUILD PENDING (v0.1) | Real-phone ADB perception validated; native AccessibilityService source + authenticated loopback transport implemented; APK build/install/live native checkpoint pending |
 
 ## CORE Tools v0.1
 
@@ -28,6 +29,8 @@ Initial deterministic tools:
 
 - `project.status` — Level 0 / observation. Reads WORLDai project structure only.
 - `file.read` — Level 0 / observation. Reads UTF-8 project files, blocks path escape and credential-like/sensitive paths, and caps output size.
+- `directory.create` — Level 1 / reversible. Creates one non-protected project directory when the parent exists.
+- `file.write` — Level 1 / reversible. Creates UTF-8 files or atomically replaces existing files only with an exact SHA-256 precondition; canonical/security state paths are blocked and replacements are locally backed up.
 
 Execution path:
 
@@ -55,7 +58,9 @@ These events are runtime signals, not authorization by themselves.
 - A tool that requires authorization does not execute before permission is granted.
 - External data does not automatically become an authorized instruction.
 - `file.read` cannot escape the project root and blocks common credential/key paths.
+- `file.write` cannot escape the project root, cannot modify canonical identity/spec or trust/runtime state paths, requires optimistic SHA-256 matching before replacement, and writes atomically with a local backup.
 - Important tool outcomes are written to the audit log with action, reason, permission basis, result, verification, timestamp and affected systems.
+- Identity-memory writes require a signed, scoped, active authorization proof; forged, out-of-scope, expired and revoked proofs are rejected.
 
 ## Authorization trust prototype
 
@@ -65,21 +70,25 @@ The current signing key is file-backed and local to the Termux prototype. This p
 
 ## Brain Router and end-to-end loop
 
-Brain Router v0.1 is intentionally deterministic. The first supported intent is a request for the current WORLDai project status, routed to `project.status`. The composition layer in `core-orchestrator` now executes a real complete local cycle:
+Brain Router v0.2 keeps the deterministic single-step route and adds a narrow multi-step planner for WORLDai gap analysis. The original cycle remains:
 
 `MESSAGE → MEMORY CONTEXT → THINK → ROUTE → PLAN → PERMISSION → TOOL → VERIFY → REMEMBER → LISTEN`
 
-Verified tool results are persisted in SQLite CORE Memory before the cycle returns to `LISTEN`. The loop emits `ROUTE_SELECTED`, `MEMORY_RECORDED` and `CYCLE_COMPLETED` events. Unsupported intents return safely without inventing tool calls. See `docs/CORE_LOOP_v0.1.md`.
+The new workflow path is:
+
+`GOAL → MEMORY CONTEXT → MULTI-STEP PLAN → TOOL 1 → VERIFY → REMEMBER → TOOL 2 → VERIFY → REMEMBER → TOOL 3 → VERIFY → SYNTHESIZE → FINAL MEMORY → LISTEN`
+
+The first workflow inspects `project.status`, reads `docs/CORE_STATE.md`, reads the canonical architecture specification, then produces a grounded summary of missing organs and documented limitations. Every tool call still crosses the same registry, permission, verification, audit and memory boundaries.
 
 ## Known limitations
 
-- `identity_authorized=True` in the memory engine remains a temporary software guard and is not yet backed by the new authorization proof.
 - The identity verifier checks presence/readability and reports hashes, but the trusted external hash root is not yet enforced by code.
 - Event delivery is synchronous and in-process; no durable event queue/replay exists yet.
 - Tool audit JSONL is append-only by convention but is not cryptographically tamper-evident.
-- Brain Router v0.1 is deterministic and currently supports only the project-status intent; no LLM-backed routing provider is connected yet.
+- Brain Router remains deterministic. It supports project-status routing and one narrow multi-step WORLDai gap-analysis workflow; no LLM-backed planning/routing provider is connected yet.
 - Permission-required orchestration can pause in `ASK`, but conversational grant/resume is not implemented yet.
-- No native Android bridge is connected yet.
+- CORE Bridge v0.1 is loopback-only; Level 2 calls require signed scope authorization, and no native remote transport from ChatGPT to the phone is connected yet.
+- Android UI Bridge ADB perception was validated on the real phone; the ADB gesture checkpoint hit an Android input-injection permission boundary before the native migration. A native AccessibilityService transport is now implemented in source but has not yet been built, installed or live-validated.
 
 ## Automated verification
 
@@ -97,6 +106,8 @@ bash core-permissions/run_tests.sh
 bash core-tools/run_tests.sh
 bash core-router/run_tests.sh
 bash core-orchestrator/run_tests.sh
+bash core-bridge/run_tests.sh
+bash core-android/run_tests.sh
 ```
 
 Run the first complete live local cycle:
@@ -105,11 +116,18 @@ Run the first complete live local cycle:
 python core-orchestrator/cli.py "Donne-moi l’état du projet WORLDai"
 ```
 
+Run the first validated multi-step workflow:
+
+```bash
+python core-orchestrator/workflow_cli.py "Analyse WORLDai et dis-moi ce qu'il manque"
+```
+
 ## Next engineering step
 
 The local cycle now exists. The next hardening path is:
 
-1. replace `identity_authorized=True` with a proof/permit derived from the signed authorization boundary;
-2. add a safe grant/resume path for cycles paused in `ASK`;
-3. expand Brain Router behind the same registry/permission boundary, then add narrowly scoped tools;
-4. move the signing root to Android Keystore and connect the native Android bridge.
+1. add a safe grant/resume path for cycles paused in `ASK`;
+2. make multi-step planning adaptive to intermediate tool results while preserving the same permission boundary;
+3. connect an LLM-backed planner/router behind the registry, verification and permission layers;
+4. pair CORE Bridge with a secure remote/native transport without exposing its token;
+5. build/install the native Android AccessibilityService, pair it locally with Termux, pass the native perception/action checkpoint, then migrate the signing root toward Android Keystore.

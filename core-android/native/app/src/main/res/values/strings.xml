@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">CORE Android Bridge</string>
+    <string name="accessibility_service_name">CORE Android Bridge</string>
+    <string name="accessibility_service_description">Local, permission-scoped Android perception and action bridge for CORE.</string>
+</resources>

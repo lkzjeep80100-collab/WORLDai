@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from android_tools import register_android_tools
+from backend_factory import build_android_backend
+from audit import AuditLog
+from authority import AuthorizationAuthority
+from authorization_store import SignedAuthorizationStore
+from controller import AndroidUIController
+from core_loop import CoreLoop
+from executor import ToolExecutor
+from identity_memory import IdentityMemoryAuthorizer
+from local_tools import build_default_registry
+from memory_engine import MemoryEngine
+from multi_step import MultiStepLoop
+from permissions import PermissionEngine
+from planner import MultiStepPlanner
+from router import BrainRouter
+from runtime import CoreRuntime
+from sqlite_adapter import SQLiteMemoryStorage
+
+
+@dataclass
+class CoreComponents:
+    root: Path
+    runtime: CoreRuntime
+    registry: object
+    permissions: PermissionEngine
+    executor: ToolExecutor
+    memory_engine: MemoryEngine
+    memory_storage: SQLiteMemoryStorage
+    loop: CoreLoop
+    workflow: MultiStepLoop
+    android: AndroidUIController
+
+    def close(self) -> None:
+        self.memory_storage.close()
+
+
+def build_components(project_root: str | Path) -> CoreComponents:
+    root = Path(project_root).resolve()
+    runtime = CoreRuntime()
+    registry = build_default_registry(root)
+
+    android = AndroidUIController(
+        build_android_backend(root),
+        state_dir=root / "core-android" / "state",
+    )
+    register_android_tools(registry, android)
+
+    authority = AuthorizationAuthority.open_or_create(
+        root / "core-permissions" / "state" / "founder.authority.key"
+    )
+    authorization_store = SignedAuthorizationStore(
+        root / "core-permissions" / "data" / "authorizations.jsonl",
+        authority=authority,
+    )
+    permissions = PermissionEngine(authorization_store)
+    audit = AuditLog(
+        root / "core-tools" / "data" / "audit.jsonl"
+    )
+    storage = SQLiteMemoryStorage(
+        root / "core-memory" / "data" / "core-live.db"
+    )
+    memory_engine = MemoryEngine(
+        identity_authorizer=IdentityMemoryAuthorizer(permissions)
+    )
+
+    executor = ToolExecutor(
+        registry=registry,
+        permissions=permissions,
+        runtime=runtime,
+        audit=audit,
+    )
+    loop = CoreLoop(
+        runtime=runtime,
+        router=BrainRouter(registry),
+        executor=executor,
+        memory_engine=memory_engine,
+        memory_storage=storage,
+    )
+    workflow = MultiStepLoop(
+        runtime=runtime,
+        planner=MultiStepPlanner(registry),
+        executor=executor,
+        memory_engine=memory_engine,
+        memory_storage=storage,
+    )
+
+    return CoreComponents(
+        root=root,
+        runtime=runtime,
+        registry=registry,
+        permissions=permissions,
+        executor=executor,
+        memory_engine=memory_engine,
+        memory_storage=storage,
+        loop=loop,
+        workflow=workflow,
+        android=android,
+    )
