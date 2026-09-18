@@ -29,7 +29,6 @@ SOURCE_TYPES = frozenset({
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
-
 @dataclass(frozen=True)
 class MemoryRecord:
     id: str
@@ -61,7 +60,6 @@ class MemoryRecord:
             "tags": list(self.tags),
         }
 
-
 class MemoryValidationError(ValueError):
     pass
 
@@ -74,8 +72,12 @@ class MemoryEngine:
     """
     Storage-independent CORE memory logic.
 
-    Persistence belongs to adapters, not to this class.
+    Persistence belongs to adapters, not to this class. Identity-critical
+    writes require a verifier injected from CORE's authorization boundary.
     """
+
+    def __init__(self, *, identity_authorizer=None) -> None:
+        self._identity_authorizer = identity_authorizer
 
     def create_record(
         self,
@@ -89,7 +91,7 @@ class MemoryEngine:
         status: str = "current",
         supersedes: str | None = None,
         tags: list[str] | tuple[str, ...] | None = None,
-        identity_authorized: bool = False,
+        identity_authorization_id: str | None = None,
     ) -> MemoryRecord:
 
         if domain not in MEMORY_DOMAINS:
@@ -109,11 +111,33 @@ class MemoryEngine:
         if not title.strip():
             raise MemoryValidationError("title cannot be empty")
 
-        # Identity-critical memory cannot be written casually.
-        if (domain == "IDENTITY" or layer == "identity") and not identity_authorized:
-            raise IdentityProtectionError(
-                "Identity memory requires explicit authorization"
-            )
+        identity_critical = domain == "IDENTITY" or layer == "identity"
+        if identity_critical:
+            context = {
+                "domain": domain,
+                "layer": layer,
+                "title": title.strip(),
+                "source_type": source_type,
+            }
+            if self._identity_authorizer is None:
+                raise IdentityProtectionError(
+                    "Identity memory requires signed authorization proof"
+                )
+            try:
+                authorized = bool(
+                    self._identity_authorizer(
+                        identity_authorization_id,
+                        context,
+                    )
+                )
+            except Exception as exc:
+                raise IdentityProtectionError(
+                    "Identity authorization verification failed"
+                ) from exc
+            if not authorized:
+                raise IdentityProtectionError(
+                    "Identity memory authorization was absent, invalid, expired, revoked, or out of scope"
+                )
 
         now = utc_now()
 
