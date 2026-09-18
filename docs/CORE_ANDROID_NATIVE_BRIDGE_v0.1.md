@@ -112,9 +112,18 @@ captures again, verifies that the screen changed, and returns Home.
 Only a real successful device run may change this document's status to
 `PASS`.
 
+## Persistence hardening update
+
+The next debug build adds a sticky foreground keep-alive service, a visible
+low-priority runtime notification, a bridge watchdog, package-replacement /
+boot restart hooks, and a battery-background settings shortcut. CI can use a
+stable private debug signing key from repository secrets so future debug APKs
+can update in place after the one-time signing-key migration.
+
 ## Current limitations
 
 - APK build/install/pairing/live checkpoint are validated on the real phone.
+- The keep-alive update still requires a new APK build/install/live validation.
 - Accessibility must still be enabled manually by the user once.
 - Some secure windows can refuse screenshot capture by Android design.
 - A user or OS can disable the AccessibilityService at any time.

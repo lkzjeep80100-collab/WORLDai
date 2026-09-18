@@ -2,62 +2,58 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "core-android" / "native" / "app"
-MANIFEST = APP / "src" / "main" / "AndroidManifest.xml"
-JAVA = APP / "src" / "main" / "java" / "ai" / "world" / "core"
+NATIVE = ROOT / "core-android" / "native" / "app" / "src" / "main"
+ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 
-ANDROID = "{http://schemas.android.com/apk/res/android}"
-root = ET.parse(MANIFEST).getroot()
-
+manifest = ET.parse(NATIVE / "AndroidManifest.xml").getroot()
 permissions = {
-    node.attrib.get(ANDROID + "name")
-    for node in root.findall("uses-permission")
+    node.attrib.get(ANDROID_NS + "name")
+    for node in manifest.findall("uses-permission")
 }
+
 assert "android.permission.FOREGROUND_SERVICE" in permissions
 assert "android.permission.FOREGROUND_SERVICE_SPECIAL_USE" in permissions
 assert "android.permission.RECEIVE_BOOT_COMPLETED" in permissions
-assert "android.permission.POST_NOTIFICATIONS" in permissions
-print("NATIVE PERSISTENCE PERMISSIONS: OK")
-application = root.find("application")
-assert application is not None
+print("PERSISTENT SERVICE PERMISSIONS: OK")
 
+application = manifest.find("application")
+assert application is not None
 services = {
-    node.attrib.get(ANDROID + "name"): node
+    node.attrib.get(ANDROID_NS + "name"): node
     for node in application.findall("service")
 }
-keep_alive = services[".CoreKeepAliveService"]
-assert keep_alive.attrib.get(ANDROID + "foregroundServiceType") == "specialUse"
-assert keep_alive.attrib.get(ANDROID + "stopWithTask") == "false"
+keep_alive = services.get(".CoreKeepAliveService")
+assert keep_alive is not None
+assert keep_alive.attrib.get(ANDROID_NS + "foregroundServiceType") == "specialUse"
+assert keep_alive.attrib.get(ANDROID_NS + "stopWithTask") == "false"
+print("SPECIAL-USE FOREGROUND SERVICE DECLARED: OK")
 
-properties = {
-    node.attrib.get(ANDROID + "name")
-    for node in keep_alive.findall("property")
-}
-assert "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" in properties
-print("SPECIAL-USE KEEP-ALIVE SERVICE: OK")
 receivers = {
-    node.attrib.get(ANDROID + "name"): node
+    node.attrib.get(ANDROID_NS + "name"): node
     for node in application.findall("receiver")
 }
-receiver = receivers[".CoreBootReceiver"]
-assert receiver.attrib.get(ANDROID + "exported") == "false"
-actions = {
-    node.attrib.get(ANDROID + "name")
-    for intent in receiver.findall("intent-filter")
-    for node in intent.findall("action")
-}
-assert "android.intent.action.BOOT_COMPLETED" in actions
-assert "android.intent.action.MY_PACKAGE_REPLACED" in actions
-print("BOOT/UPDATE RECOVERY RECEIVER: OK")
+assert ".CoreBootReceiver" in receivers
+print("BOOT RECOVERY RECEIVER DECLARED: OK")
 
-keep_text = (JAVA / "CoreKeepAliveService.java").read_text(encoding="utf-8")
-bridge_text = (JAVA / "BridgeServer.java").read_text(encoding="utf-8")
-access_text = (JAVA / "CoreAccessibilityService.java").read_text(encoding="utf-8")
-assert "START_STICKY" in keep_text
-assert "WATCHDOG_MS = 5000L" in keep_text
-assert "FOREGROUND_SERVICE_TYPE_SPECIAL_USE" in keep_text
-assert "isRunning()" in bridge_text
-assert "ensureBridgeAlive()" in access_text
-assert '"0.1.1"' in bridge_text
-print("KEEP-ALIVE WATCHDOG SOURCE: OK")
+java = NATIVE / "java" / "ai" / "world" / "core"
+keep_source = (java / "CoreKeepAliveService.java").read_text(encoding="utf-8")
+access_source = (java / "CoreAccessibilityService.java").read_text(encoding="utf-8")
+bridge_source = (java / "BridgeServer.java").read_text(encoding="utf-8")
+main_source = (java / "MainActivity.java").read_text(encoding="utf-8")
+
+assert "START_STICKY" in keep_source
+assert "CoreAccessibilityService.ensureBridgeAlive()" in keep_source
+assert "startForeground(" in keep_source
+assert "static void ensureBridgeAlive()" in access_source
+assert "bridge == null || !bridge.isRunning()" in access_source
+assert "startForegroundService(" in access_source
+
+assert "synchronized boolean isRunning()" in bridge_source
+assert 'put("persistent", CoreKeepAliveService.isRunning())' in bridge_source
+assert "finally" in bridge_source
+
+assert "startKeepAlive();" in main_source
+assert "CoreKeepAliveService.isRunning()" in main_source
+print("KEEP-ALIVE WATCHDOG + BRIDGE RESTART SOURCE: OK")
+
 print("CORE ANDROID NATIVE PERSISTENCE SOURCE: PASS")

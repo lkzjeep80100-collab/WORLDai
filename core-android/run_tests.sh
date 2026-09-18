@@ -21,9 +21,9 @@ python core-android/tests/test_file_transport.py
 echo
 python core-android/tests/test_native_client.py
 echo
-python core-android/tests/test_mission_transport.py
-echo
 python core-android/tests/test_native_persistence_source.py
+echo
+python core-android/tests/test_mission_transport.py
 
 echo
 echo "======================================"

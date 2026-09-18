@@ -56,8 +56,8 @@ case "${1:-status}" in
     fi
     ;;
   restart)
-    "$0" stop || true
-    "$0" start
+    bash "$0" stop || true
+    bash "$0" start
     ;;
   *)
     echo "Usage: $0 {start|stop|status|restart}" >&2
