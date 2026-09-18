@@ -2,7 +2,7 @@
 
 **System:** WORLDai
 **Entity:** CORE
-**Status:** PASS v0.1; v0.1.1 persistence hardening implemented, rebuild/install verification pending
+**Status:** PASS — v0.1.1 built, installed and live background-persistence verified on the real phone
 **Date:** 2026-09-18
 
 This is operational infrastructure. It does not modify CORE's canonical

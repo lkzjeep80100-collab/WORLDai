@@ -19,8 +19,8 @@ This file is operational documentation. It is **not** a canonical identity docum
 | Brain Router | PASS (v0.2) | Deterministic single-step routing plus a narrow multi-step planner; unsupported intents do not invent actions |
 | Orchestration Loop | PASS (v0.2) | Single-step cycle plus multi-step goal → plan → several tools → verify each → synthesize → persistent result memory → listen |
 | CORE Bridge | PASS (v0.1) | Authenticated loopback HTTP transport; Level 0-2 RPC reaches the Permission Engine, while Level 3-4 stays bridge-blocked |
-| Android UI Bridge | PASS (v0.1) / v0.1.1 HARDENING PENDING LIVE VERIFY | Native AccessibilityService is live-validated; v0.1.1 adds a sticky specialUse foreground keep-alive service, bridge watchdog, reboot/update receiver and battery/background settings entry point |
-| Persistent Task Runtime | IMPLEMENTED / VERIFICATION PENDING (v0.2) | Durable mission/task journal, interrupted-task recovery, WAITING_PERMISSION resume semantics, adaptive Android observation planning and persistent Termux daemon source implemented |
+| Android UI Bridge | PASS (v0.1.1) | Native AccessibilityService live-validated; sticky specialUse foreground keep-alive, five-second bridge watchdog, reboot/update receiver and stable signing are built, installed and background-live-verified |
+| Persistent Task Runtime | PASS (v0.2) | Durable mission/task journal, interrupted-task recovery tests, live mission completion, WAITING_PERMISSION persistence, adaptive Android observation planning and active Termux daemon heartbeat validated |
 
 ## CORE Tools v0.1
 

@@ -21,6 +21,9 @@ echo
 python core-permissions/tests/test_security.py
 
 echo
+python core-permissions/tests/test_founder_mode.py
+
+echo
 echo "======================================"
 echo " CORE PERMISSIONS: ALL TESTS PASSED"
 echo "======================================"

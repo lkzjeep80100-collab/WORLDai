@@ -11,6 +11,7 @@ from registry import ToolRegistry, ToolNotFound
 
 class RouteIntent(str, Enum):
     PROJECT_STATUS = "PROJECT_STATUS"
+    OPEN_ANDROID_SETTINGS = "OPEN_ANDROID_SETTINGS"
     UNSUPPORTED = "UNSUPPORTED"
 
 
@@ -76,6 +77,20 @@ class BrainRouter:
 
         normalized = _normalize(message)
         memory_count = sum(1 for _ in memory_context)
+
+        wants_settings = (
+            "reglages" in normalized
+            or "parametres" in normalized
+            or "open settings" in normalized
+        )
+        if wants_settings and self._tool_available("android.app.open"):
+            return RoutePlan(
+                intent=RouteIntent.OPEN_ANDROID_SETTINGS,
+                tool_name="android.app.open",
+                arguments={"package": "com.android.settings"},
+                reason="Explicit request to open Android Settings",
+                memory_records_considered=memory_count,
+            )
 
         if any(pattern in normalized for pattern in self.PROJECT_STATUS_PATTERNS):
             if not self._tool_available("project.status"):

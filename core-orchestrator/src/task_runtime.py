@@ -11,6 +11,7 @@ import json
 import os
 import uuid
 
+from founder_mode import install_exact_android_grant
 from lifecycle import CoreState
 from multi_step import WorkflowStatus
 
@@ -318,6 +319,52 @@ class PersistentTaskRuntime:
         if runtime.running and runtime.lifecycle.state == CoreState.ASK:
             runtime.transition(CoreState.LISTEN)
 
+    def _founder_grant_for(
+        self,
+        task: CoreTask,
+        *,
+        tool: str,
+        arguments: dict[str, Any],
+    ) -> str | None:
+        if task.attempts >= 5:
+            return None
+        package = arguments.get("expected_package")
+        if not isinstance(package, str):
+            return None
+        return install_exact_android_grant(
+            self.components.root,
+            actor=task.actor,
+            tool=tool,
+            package=package,
+        )
+
+    def _requeue_after_founder_grant(
+        self,
+        task: CoreTask,
+        payload: dict[str, Any],
+        authorization_id: str,
+        *,
+        tool: str,
+        package: str,
+    ) -> CoreTask:
+        self._return_to_listen_if_waiting()
+        enriched = dict(payload)
+        enriched["founder_mode"] = {
+            "authorization_id": authorization_id,
+            "tool": tool,
+            "destination": package,
+            "mode": "exact-signed-grant",
+        }
+        return self.store.replace(
+            replace(
+                task,
+                state=TaskState.QUEUED,
+                result=enriched,
+                error=None,
+                permission_required=None,
+            )
+        )
+
     def run_task(self, task_id: str) -> CoreTask:
         task = self.store.get(task_id)
         if task.state != TaskState.QUEUED:
@@ -343,7 +390,28 @@ class PersistentTaskRuntime:
                 payload = self._workflow_result_payload(result)
 
                 if result.status == WorkflowStatus.PERMISSION_REQUIRED:
-                    step = result.steps[-1].tool_result
+                    item = result.steps[-1]
+                    step = item.tool_result
+                    arguments = (
+                        dict(result.plan.steps[item.index - 1].arguments)
+                        if item.index <= len(result.plan.steps)
+                        else {}
+                    )
+                    authorization_id = self._founder_grant_for(
+                        running,
+                        tool=step.tool,
+                        arguments=arguments,
+                    )
+                    if authorization_id is not None:
+                        package = str(arguments.get("expected_package", ""))
+                        return self._requeue_after_founder_grant(
+                            running,
+                            payload,
+                            authorization_id,
+                            tool=step.tool,
+                            package=package,
+                        )
+
                     self._return_to_listen_if_waiting()
                     return self.store.replace(
                         replace(
@@ -387,6 +455,26 @@ class PersistentTaskRuntime:
             status = result.status.value
 
             if status == "PERMISSION_REQUIRED":
+                tool_result = result.tool_result
+                authorization_id = None
+                if tool_result is not None:
+                    authorization_id = self._founder_grant_for(
+                        running,
+                        tool=tool_result.tool,
+                        arguments=dict(result.plan.arguments),
+                    )
+                if authorization_id is not None:
+                    package = str(
+                        result.plan.arguments.get("expected_package", "")
+                    )
+                    return self._requeue_after_founder_grant(
+                        running,
+                        payload,
+                        authorization_id,
+                        tool=tool_result.tool,
+                        package=package,
+                    )
+
                 self._return_to_listen_if_waiting()
                 return self.store.replace(
                     replace(

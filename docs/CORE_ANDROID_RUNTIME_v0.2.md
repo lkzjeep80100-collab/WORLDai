@@ -2,7 +2,7 @@
 
 **System:** WORLDai
 **Entity:** CORE
-**Status:** source implemented; verification pending
+**Status:** PASS — automated suites green and live persistent mission execution validated
 **Date:** 2026-09-18
 
 This is operational infrastructure. It does not modify CORE's canonical identity.
@@ -42,6 +42,24 @@ package-scoped authorization. If focus changes, the package guard blocks the
 stale action.
 
 Unknown goals remain UNSUPPORTED. v0.2 does not invent tools or actions.
+
+## Founder standing L2 mode
+
+The founder has enabled a standing Android operational mode for Level 0–2
+work. It does not weaken PermissionEngine matching.
+
+When a supported Android Level 2 task pauses for permission, Runtime v0.2 may
+create one signed authorization for the exact action, actor, package, service
+and scope, then requeue the task. The next execution must still pass the same
+PermissionEngine and package guard.
+
+This automatic exact-grant path is limited to the current Android observation,
+inspection and UI-action tools. Packages whose identifiers look financial,
+authentication, password, wallet or crypto related stay manual. Level 3 and
+Level 4 remain outside this mode.
+
+The live mode switch is kept under the Git-ignored permission state directory
+and can be disabled without changing CORE's canonical permission doctrine.
 
 ## Mission ingress
 
