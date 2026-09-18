@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "entity": "CORE",
+  "system": "WorldAI",
+  "memory_domains": [
+    "IDENTITY",
+    "PEOPLE",
+    "PROJECTS",
+    "GOALS",
+    "TASKS",
+    "DECISIONS",
+    "KNOWLEDGE",
+    "TOOLS",
+    "AGENTS",
+    "PERMISSIONS",
+    "ASSETS",
+    "EVENTS",
+    "RESULTS",
+    "FAILURES",
+    "LEARNINGS",
+    "PREFERENCES",
+    "UNKNOWNS"
+  ],
+  "memory_layers": [
+    "immediate",
+    "operational",
+    "long_term",
+    "identity",
+    "historical"
+  ],
+  "record_template": {
+    "id": "unique-id",
+    "domain": "IDENTITY",
+    "title": "short title",
+    "value": "content",
+    "status": "current",
+    "confidence": 1.0,
+    "source_type": "founder|core_observation|tool|system|external",
+    "created_at": "ISO-8601",
+    "updated_at": "ISO-8601",
+    "supersedes": null,
+    "tags": []
+  }
+}

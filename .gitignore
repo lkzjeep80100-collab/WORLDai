@@ -1,0 +1,22 @@
+*.log
+*.tmp
+.env
+.env.*
+secrets/
+*.keystore
+*.jks
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+
+# CORE live memory
+core-memory/data/*.db
+core-memory/data/*.db-wal
+core-memory/data/*.db-shm
+core-memory/data/*-state.json
+
+# Python runtime
+__pycache__/
+*.pyc
