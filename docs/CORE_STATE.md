@@ -13,7 +13,7 @@ This file is operational documentation. It is **not** a canonical identity docum
 |---|---|---|
 | Identity | PASS | Canonical preservation files + presence/integrity reader |
 | Memory | PASS | Structured records, SQLite persistence, supersedes history, identity write guard |
-| Runtime | PASS | Lifecycle `SLEEP → LISTEN → THINK → PLAN → ASK → ACT → VERIFY → REMEMBER`, synchronous Event Bus |
+| Runtime | PASS | Lifecycle `SLEEP → LISTEN → THINK → PLAN → ASK → ACT → VERIFY → REMEMBER`, synchronous Event Bus plus durable JSONL event journal/replay |
 | Permissions | PASS | Risk levels 0–4, `ASK ONCE THEN EXECUTE`, signed persistent grants, revocation/expiry, non-expanding scope, external-data isolation, JSONL audit |
 | Tools | PASS (v0.1) | Registry, definition-owned risk, permission gate, executor, verification, audit and runtime events |
 | Brain Router | PASS (v0.2) | Deterministic single-step routing plus a narrow multi-step planner; unsupported intents do not invent actions |
@@ -84,10 +84,10 @@ The first workflow inspects `project.status`, reads `docs/CORE_STATE.md`, reads 
 ## Known limitations
 
 - The identity verifier checks presence/readability and reports hashes, but the trusted external hash root is not yet enforced by code.
-- Event delivery is synchronous and in-process; task state is now durable, but the Event Bus itself has no durable replay log.
+- Event delivery remains synchronous and in-process, but published events are now durably journaled to JSONL with explicit replay support; journal rotation/compaction is not implemented yet.
 - Tool audit JSONL is append-only by convention but is not cryptographically tamper-evident.
 - Brain Router remains deterministic. It now supports WORLDai gap analysis plus a narrow adaptive Android observation workflow, but no LLM-backed planning/routing provider is connected yet.
-- Persistent tasks can stop in `WAITING_PERMISSION` and be explicitly resumed after a grant; conversational grant UX is not implemented yet.
+- Persistent tasks can stop in `WAITING_PERMISSION`; a narrow `APPROVE_ONCE` transport now signs exact scoped grants and resumes them, but a polished first-class Android permission UI is not implemented yet.
 - CORE Bridge v0.1 is loopback-only; Level 2 calls still require exact signed scope authorization.
 - Native Android perception/action is live-validated. The persistent task supervisor still runs in Termux and is not yet an Android boot-persistent native service.
 - Android Keystore-backed signing and a hardware-rooted authorization chain remain future hardening work.
@@ -131,5 +131,5 @@ Native Android control is live-validated and Runtime v0.2 source now adds durabl
 1. move founder authorization signing toward Android Keystore / hardware-backed trust;
 2. add a first-class in-app permission/grant UX without weakening exact scope checks;
 3. connect an LLM-backed planner behind the existing Registry → Permission → Verify boundary;
-4. add a durable event journal/replay layer separate from task persistence;
+4. add event-journal rotation/compaction and integrity protection;
 5. move the task supervisor from Termux toward a native Android lifecycle/boot service while keeping Termux replaceable as a worker.

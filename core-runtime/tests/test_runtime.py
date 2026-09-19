@@ -81,3 +81,24 @@ assert any(
 
 print("SAFE STOP: OK")
 print("CORE RUNTIME: PASS")
+
+
+from tempfile import TemporaryDirectory
+from events import EventJournal
+
+with TemporaryDirectory() as tmp:
+    journal_path = Path(tmp) / "runtime-events.jsonl"
+    durable_runtime = CoreRuntime(journal_path)
+    durable_runtime.start()
+    durable_runtime.emit(
+        EventType.MESSAGE,
+        payload={"text": "durable runtime"},
+        source="test",
+    )
+    durable_runtime.stop()
+    persisted = EventJournal(journal_path).read_all()
+    assert any(item.type == EventType.RUNTIME_STARTED for item in persisted)
+    assert any(item.type == EventType.MESSAGE for item in persisted)
+    assert any(item.type == EventType.RUNTIME_STOPPED for item in persisted)
+    assert persisted[-1].type == EventType.RUNTIME_STOPPED
+    print("RUNTIME DURABLE EVENT JOURNAL: OK")

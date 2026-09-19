@@ -81,3 +81,51 @@ assert nested == [
 
 print("NESTED EVENT: OK")
 print("EVENT BUS: PASS")
+
+
+from tempfile import TemporaryDirectory
+from events import EventJournal
+
+with TemporaryDirectory() as tmp:
+    journal_path = Path(tmp) / "events.jsonl"
+    durable_bus = EventBus(EventJournal(journal_path))
+    first = CoreEvent(
+        type=EventType.MESSAGE,
+        payload={"text": "persist me"},
+        source="journal-test",
+    )
+    second = CoreEvent(
+        type=EventType.TASK_COMPLETED,
+        payload={"task": "abc"},
+        source="journal-test",
+    )
+    durable_bus.publish(first)
+    durable_bus.publish(second)
+
+    assert journal_path.is_file()
+    restored = EventJournal(journal_path).read_all()
+    assert [item.id for item in restored] == [first.id, second.id]
+    assert restored[0].payload == {"text": "persist me"}
+    print("DURABLE EVENT JOURNAL: OK")
+
+    replayed = []
+    count = durable_bus.replay(
+        replayed.append,
+        event_types={EventType.TASK_COMPLETED},
+    )
+    assert count == 1
+    assert [item.id for item in replayed] == [second.id]
+    assert len(EventJournal(journal_path).read_all()) == 2
+    print("EVENT REPLAY WITHOUT REPUBLISH: OK")
+
+    with journal_path.open("a", encoding="utf-8") as handle:
+        handle.write("{broken-json\n")
+    try:
+        EventJournal(journal_path).read_all()
+    except ValueError as exc:
+        assert "invalid event journal JSON" in str(exc)
+    else:
+        raise AssertionError("corrupt event journal was silently accepted")
+    print("CORRUPT EVENT JOURNAL FAILS CLOSED: OK")
+
+print("EVENT JOURNAL: PASS")

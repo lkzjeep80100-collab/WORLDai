@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from pathlib import Path
 from threading import RLock
 
-from events import CoreEvent, EventBus, EventType
+from events import CoreEvent, EventBus, EventJournal, EventType
 from lifecycle import CoreLifecycle, CoreState
 
 
@@ -19,9 +20,14 @@ class CoreRuntime:
     through explicit interfaces later.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, event_journal_path: str | Path | None = None) -> None:
         self.lifecycle = CoreLifecycle()
-        self.events = EventBus()
+        journal = (
+            EventJournal(event_journal_path)
+            if event_journal_path is not None
+            else None
+        )
+        self.events = EventBus(journal=journal)
 
         self._running = False
         self._lock = RLock()

@@ -77,9 +77,14 @@ class BrainRouter:
         "core-orchestrator/tests/test_task_runtime.py",
         "core-router/src/router.py",
         "core-router/tests/test_router.py",
+        "core-runtime/src/events.py",
+        "core-runtime/src/runtime.py",
+        "core-runtime/tests/test_event_bus.py",
+        "core-runtime/tests/test_runtime.py",
         "core-tools/src/terminal_tools.py",
         "core-tools/tests/test_terminal_tools.py",
         "docs/CORE_ANDROID_PERSISTENCE_v0.1.1.md",
+        "docs/CORE_STATE.md",
     )
 
     def __init__(self, registry: ToolRegistry) -> None:
@@ -237,6 +242,16 @@ class BrainRouter:
                 ("test permissions", "permissions test"),
                 "core-permissions/tests/test_permissions.py",
                 "permission-engine",
+            ),
+            (
+                ("test event bus", "event bus test"),
+                "core-runtime/tests/test_event_bus.py",
+                "event-bus",
+            ),
+            (
+                ("test core runtime", "runtime test"),
+                "core-runtime/tests/test_runtime.py",
+                "core-runtime",
             ),
             (
                 ("test router", "router test"),

@@ -42,7 +42,9 @@ class CoreComponents:
 
 def build_components(project_root: str | Path) -> CoreComponents:
     root = Path(project_root).resolve()
-    runtime = CoreRuntime()
+    runtime = CoreRuntime(
+        root / "core-runtime" / "state" / "events.jsonl"
+    )
     registry = build_default_registry(root)
     register_terminal_tools(registry, root)
 
