@@ -32,14 +32,24 @@ is planned again and the Permission Engine evaluates the new action again.
 
 ## Adaptive planning
 
-The deterministic planner keeps the WORLDai project-gap workflow and adds a
-narrow adaptive Android observation workflow. CORE first observes the actual
-foreground package. Only from that verified result may it derive a second
-android.screen.observe step with the exact expected_package.
+The deterministic planner keeps the WORLDai project-gap workflow and adds
+adaptive Android observation plus bounded screen interaction. CORE first
+observes the actual foreground package. Only from that verified result may it
+derive a package-scoped observation or UI-inspection step.
 
-That second step remains Level 2 and therefore requires a matching signed
-package-scoped authorization. If focus changes, the package guard blocks the
-stale action.
+For commands such as `Appuie sur "À propos du téléphone"`, CORE inspects the
+current hierarchy, requires exactly one visible node whose text or accessibility
+description matches the requested label, derives that node's center coordinates,
+then executes one `android.ui.action` tap. Ambiguous or missing targets produce
+no action.
+
+A deterministic smoke workflow opens Android Settings, verifies the foreground
+package, locates `À propos du téléphone`, and taps it. Live validation completed
+successfully on-device through the native AccessibilityService bridge.
+
+Observation, inspection and UI action remain Level 2 and therefore require
+matching signed package-scoped authorization. If focus changes, the package
+guard blocks the stale action.
 
 Unknown goals remain UNSUPPORTED. v0.2 does not invent tools or actions.
 

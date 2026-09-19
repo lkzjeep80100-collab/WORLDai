@@ -72,10 +72,15 @@ class BrainRouter:
         "core-android/src/android_tools.py",
         "core-android/src/approval_transport.py",
         "core-android/tests/test_approval_transport.py",
+        "core-android/tests/test_android_tools.py",
         "core-orchestrator/src/bootstrap.py",
+        "core-orchestrator/src/multi_step.py",
         "core-orchestrator/src/task_runtime.py",
+        "core-orchestrator/tests/test_multi_step.py",
         "core-orchestrator/tests/test_task_runtime.py",
+        "core-router/src/planner.py",
         "core-router/src/router.py",
+        "core-router/tests/test_planner.py",
         "core-router/tests/test_router.py",
         "core-runtime/src/events.py",
         "core-runtime/src/runtime.py",
@@ -84,6 +89,7 @@ class BrainRouter:
         "core-tools/src/terminal_tools.py",
         "core-tools/tests/test_terminal_tools.py",
         "docs/CORE_ANDROID_PERSISTENCE_v0.1.1.md",
+        "docs/CORE_ANDROID_RUNTIME_v0.2.md",
         "docs/CORE_STATE.md",
     )
 
@@ -182,7 +188,7 @@ class BrainRouter:
                 tool_name="terminal.git_commit",
                 arguments={
                     "message": (
-                        "integrate scoped terminal approvals and runtime bridge"
+                        "add bounded Android screen interaction workflow"
                     )
                 },
                 reason="Explicit request to commit the already staged CORE integration",
@@ -259,6 +265,11 @@ class BrainRouter:
                 "brain-router",
             ),
             (
+                ("test planner", "planner test"),
+                "core-router/tests/test_planner.py",
+                "multi-step-planner",
+            ),
+            (
                 ("test task runtime", "test persistent task runtime"),
                 "core-orchestrator/tests/test_task_runtime.py",
                 "persistent-task-runtime",
@@ -267,6 +278,16 @@ class BrainRouter:
                 ("test approval transport", "test transport approbation"),
                 "core-android/tests/test_approval_transport.py",
                 "approval-transport",
+            ),
+            (
+                ("test android tools", "android tools test"),
+                "core-android/tests/test_android_tools.py",
+                "android-tools",
+            ),
+            (
+                ("test multi step", "multi step test"),
+                "core-orchestrator/tests/test_multi_step.py",
+                "multi-step-loop",
             ),
         )
         if self._tool_available("terminal.python_test"):

@@ -187,6 +187,44 @@ class MultiStepLoop:
                 ),
             }
 
+        if plan.intent.value in {
+            "INTERACT_ANDROID_SCREEN",
+            "TEST_ANDROID_SCREEN_INTERACTION",
+        }:
+            foreground = outputs.get("android.foreground.package") or {}
+            inspected = outputs.get("android.ui.inspect") or {}
+            action = outputs.get("android.ui.action") or {}
+            package = (
+                foreground.get("package")
+                if isinstance(foreground, dict)
+                else None
+            )
+            interacted = bool(
+                isinstance(action, dict)
+                and action.get("before_package") == package
+                and action.get("after_package") == package
+                and action.get("ui_changed") is True
+            )
+            return {
+                "foreground_package": package,
+                "target": plan.parameters.get("target"),
+                "visible_node_count": (
+                    inspected.get("node_count")
+                    if isinstance(inspected, dict)
+                    else None
+                ),
+                "interaction_completed": interacted,
+                "completed_steps": len(step_results),
+                "conclusion": (
+                    "A unique visible Android node was tapped inside the "
+                    "verified foreground package."
+                    if interacted
+                    else
+                    "No unique visible node matched the requested target, "
+                    "so CORE did not perform a screen action."
+                ),
+            }
+
         project = outputs.get("project.status") or {}
         organs = project.get("organs", {}) if isinstance(project, dict) else {}
         missing_organs = sorted(

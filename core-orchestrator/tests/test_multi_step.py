@@ -10,6 +10,7 @@ for path in (
     ROOT / "core-permissions" / "src",
     ROOT / "core-runtime" / "src",
     ROOT / "core-memory" / "src",
+    ROOT / "core-android" / "src",
     ROOT / "core-memory" / "adapters",
 ):
     sys.path.insert(0, str(path))

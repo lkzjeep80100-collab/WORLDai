@@ -83,7 +83,7 @@ committed = router.route("commit core integration")
 assert committed.intent == RouteIntent.GIT_COMMIT
 assert committed.tool_name == "terminal.git_commit"
 assert committed.arguments["message"] == (
-    "integrate scoped terminal approvals and runtime bridge"
+    "add bounded Android screen interaction workflow"
 )
 print("BOUNDED CORE COMMIT ROUTED: OK")
 

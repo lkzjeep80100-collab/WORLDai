@@ -16,11 +16,11 @@ This file is operational documentation. It is **not** a canonical identity docum
 | Runtime | PASS | Lifecycle `SLEEP → LISTEN → THINK → PLAN → ASK → ACT → VERIFY → REMEMBER`, synchronous Event Bus plus durable JSONL event journal/replay |
 | Permissions | PASS | Risk levels 0–4, `ASK ONCE THEN EXECUTE`, signed persistent grants, revocation/expiry, non-expanding scope, external-data isolation, JSONL audit |
 | Tools | PASS (v0.1) | Registry, definition-owned risk, permission gate, executor, verification, audit and runtime events |
-| Brain Router | PASS (v0.2) | Deterministic single-step routing plus a narrow multi-step planner; unsupported intents do not invent actions |
+| Brain Router | PASS (v0.2) | Deterministic single-step routing plus adaptive Android observation and bounded visible-node screen interaction; unsupported intents do not invent actions |
 | Orchestration Loop | PASS (v0.2) | Single-step cycle plus multi-step goal → plan → several tools → verify each → synthesize → persistent result memory → listen |
 | CORE Bridge | PASS (v0.1) | Authenticated loopback HTTP transport; Level 0-2 RPC reaches the Permission Engine, while Level 3-4 stays bridge-blocked |
 | Android UI Bridge | PASS (v0.1.1) | Native AccessibilityService live-validated; sticky specialUse foreground keep-alive, five-second bridge watchdog, reboot/update receiver and stable signing are built, installed and background-live-verified |
-| Persistent Task Runtime | PASS (v0.2) | Durable mission/task journal, interrupted-task recovery tests, live mission completion, WAITING_PERMISSION persistence, adaptive Android observation planning and active Termux daemon heartbeat validated |
+| Persistent Task Runtime | PASS (v0.2) | Durable mission/task journal, interrupted-task recovery, WAITING_PERMISSION persistence, adaptive Android observation plus verified visible-node tap workflows, and active Termux daemon heartbeat validated |
 
 ## CORE Tools v0.1
 
@@ -86,7 +86,7 @@ The first workflow inspects `project.status`, reads `docs/CORE_STATE.md`, reads 
 - The identity verifier checks presence/readability and reports hashes, but the trusted external hash root is not yet enforced by code.
 - Event delivery remains synchronous and in-process, but published events are now durably journaled to JSONL with explicit replay support; journal rotation/compaction is not implemented yet.
 - Tool audit JSONL is append-only by convention but is not cryptographically tamper-evident.
-- Brain Router remains deterministic. It now supports WORLDai gap analysis plus a narrow adaptive Android observation workflow, but no LLM-backed planning/routing provider is connected yet.
+- Brain Router remains deterministic. It now supports WORLDai gap analysis, adaptive Android observation, and exact visible-node tap workflows, but no LLM-backed planning/routing provider is connected yet.
 - Persistent tasks can stop in `WAITING_PERMISSION`; a narrow `APPROVE_ONCE` transport now signs exact scoped grants and resumes them, but a polished first-class Android permission UI is not implemented yet.
 - CORE Bridge v0.1 is loopback-only; Level 2 calls still require exact signed scope authorization.
 - Native Android perception/action is live-validated. The persistent task supervisor still runs in Termux and is not yet an Android boot-persistent native service.

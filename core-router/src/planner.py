@@ -12,6 +12,8 @@ from registry import ToolRegistry, ToolNotFound
 class WorkflowIntent(str, Enum):
     ANALYZE_PROJECT_GAPS = "ANALYZE_PROJECT_GAPS"
     INSPECT_ANDROID_SCREEN = "INSPECT_ANDROID_SCREEN"
+    INTERACT_ANDROID_SCREEN = "INTERACT_ANDROID_SCREEN"
+    TEST_ANDROID_SCREEN_INTERACTION = "TEST_ANDROID_SCREEN_INTERACTION"
     UNSUPPORTED = "UNSUPPORTED"
 
 
@@ -28,6 +30,7 @@ class WorkflowPlan:
     steps: tuple[WorkflowStep, ...] = field(default_factory=tuple)
     reason: str = ""
     memory_records_considered: int = 0
+    parameters: dict[str, Any] = field(default_factory=dict)
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
     @property
@@ -77,6 +80,21 @@ class MultiStepPlanner:
         "observe my phone",
     )
 
+    ANDROID_ACTION_PREFIXES = (
+        "appuie sur ",
+        "clique sur ",
+        "tape sur ",
+        "tap ",
+        "press ",
+    )
+
+    ANDROID_INTERACTION_TEST_PATTERNS = (
+        "test interaction ecran",
+        "teste interaction ecran",
+        "test android screen interaction",
+        "test screen interaction",
+    )
+
     def __init__(self, registry: ToolRegistry) -> None:
         self.registry = registry
 
@@ -87,6 +105,27 @@ class MultiStepPlanner:
         except ToolNotFound:
             return False
         return True
+
+    @classmethod
+    def _tap_target(cls, message: str) -> str | None:
+        stripped = message.strip()
+        for left, right in (("«", "»"), ('"', '"')):
+            start = stripped.find(left)
+            if start >= 0:
+                end = stripped.find(right, start + 1)
+                if end > start + 1:
+                    target = stripped[start + 1:end].strip()
+                    if 1 <= len(target) <= 120:
+                        return target
+
+        lowered = stripped.lower()
+        for prefix in cls.ANDROID_ACTION_PREFIXES:
+            index = lowered.find(prefix)
+            if index >= 0:
+                target = stripped[index + len(prefix):].strip(" .!?")
+                if 1 <= len(target) <= 120:
+                    return target
+        return None
 
     def _intent_for(self, message: str) -> WorkflowIntent:
         normalized = _normalize(message)
@@ -104,6 +143,15 @@ class MultiStepPlanner:
             pattern in normalized for pattern in self.GAP_PATTERNS
         ):
             return WorkflowIntent.ANALYZE_PROJECT_GAPS
+
+        if any(
+            pattern in normalized
+            for pattern in self.ANDROID_INTERACTION_TEST_PATTERNS
+        ):
+            return WorkflowIntent.TEST_ANDROID_SCREEN_INTERACTION
+
+        if self._tap_target(message) is not None:
+            return WorkflowIntent.INTERACT_ANDROID_SCREEN
 
         if any(
             pattern in normalized
@@ -172,6 +220,90 @@ class MultiStepPlanner:
                 memory_records_considered=memory_count,
             )
 
+        if intent == WorkflowIntent.TEST_ANDROID_SCREEN_INTERACTION:
+            required = (
+                "android.app.open",
+                "android.foreground.package",
+                "android.ui.inspect",
+                "android.ui.action",
+            )
+            if not self._require_tools(required):
+                return WorkflowPlan(
+                    intent=WorkflowIntent.UNSUPPORTED,
+                    reason="Required Android interaction test tools are unavailable",
+                    memory_records_considered=memory_count,
+                )
+            return WorkflowPlan(
+                intent=intent,
+                steps=(
+                    WorkflowStep(
+                        tool_name="android.app.open",
+                        arguments={"package": "com.android.settings"},
+                        purpose=(
+                            "Open Android Settings as a harmless deterministic "
+                            "screen-interaction fixture"
+                        ),
+                    ),
+                    WorkflowStep(
+                        tool_name="android.foreground.package",
+                        arguments={},
+                        purpose=(
+                            "Verify Settings is foreground before inspecting "
+                            "and interacting with it"
+                        ),
+                    ),
+                ),
+                reason=(
+                    "The interaction smoke test opens Settings, discovers a "
+                    "unique visible node, and taps it through the same "
+                    "permission boundary as normal screen actions"
+                ),
+                memory_records_considered=memory_count,
+                parameters={
+                    "target": "À propos du téléphone",
+                    "fixture_package": "com.android.settings",
+                },
+            )
+
+        if intent == WorkflowIntent.INTERACT_ANDROID_SCREEN:
+            required = (
+                "android.foreground.package",
+                "android.ui.inspect",
+                "android.ui.action",
+            )
+            if not self._require_tools(required):
+                return WorkflowPlan(
+                    intent=WorkflowIntent.UNSUPPORTED,
+                    reason="Required Android interaction tools are unavailable",
+                    memory_records_considered=memory_count,
+                )
+            target = self._tap_target(message)
+            if target is None:
+                return WorkflowPlan(
+                    intent=WorkflowIntent.UNSUPPORTED,
+                    reason="No bounded Android tap target was found",
+                    memory_records_considered=memory_count,
+                )
+            return WorkflowPlan(
+                intent=intent,
+                steps=(
+                    WorkflowStep(
+                        tool_name="android.foreground.package",
+                        arguments={},
+                        purpose=(
+                            "Discover the actual foreground package before "
+                            "screen interaction"
+                        ),
+                    ),
+                ),
+                reason=(
+                    "Screen interaction is derived from a verified visible "
+                    "node and remains scoped to the foreground package"
+                ),
+                memory_records_considered=memory_count,
+                parameters={"target": target},
+            )
+
         required = (
             "android.foreground.package",
             "android.screen.observe",
@@ -214,15 +346,7 @@ class MultiStepPlanner:
         This is intentionally narrow: no model-generated tool names and no
         caller-provided risk or permission scope.
         """
-        if plan.intent != WorkflowIntent.INSPECT_ANDROID_SCREEN:
-            return ()
-
         items = list(completed)
-        if any(
-            item.get("tool") == "android.screen.observe"
-            for item in items
-        ):
-            return ()
 
         foreground = next(
             (
@@ -240,16 +364,113 @@ class MultiStepPlanner:
         if not isinstance(package, str) or not package:
             return ()
 
+        if plan.intent == WorkflowIntent.INSPECT_ANDROID_SCREEN:
+            if any(
+                item.get("tool") == "android.screen.observe"
+                for item in items
+            ):
+                return ()
+            return (
+                WorkflowStep(
+                    tool_name="android.screen.observe",
+                    arguments={
+                        "expected_package": package,
+                        "label": "runtime-v02-adaptive",
+                    },
+                    purpose=(
+                        "Capture the verified foreground package under an exact "
+                        "package-scoped signed permission"
+                    ),
+                ),
+            )
+
+        if plan.intent not in {
+            WorkflowIntent.INTERACT_ANDROID_SCREEN,
+            WorkflowIntent.TEST_ANDROID_SCREEN_INTERACTION,
+        }:
+            return ()
+
+        if plan.intent == WorkflowIntent.TEST_ANDROID_SCREEN_INTERACTION:
+            fixture = plan.parameters.get("fixture_package")
+            if package != fixture:
+                return ()
+
+        if any(
+            item.get("tool") == "android.ui.action"
+            for item in items
+        ):
+            return ()
+
+        inspected = next(
+            (
+                item.get("output")
+                for item in items
+                if item.get("tool") == "android.ui.inspect"
+            ),
+            None,
+        )
+        if inspected is None:
+            return (
+                WorkflowStep(
+                    tool_name="android.ui.inspect",
+                    arguments={"expected_package": package},
+                    purpose=(
+                        "Inspect visible enabled nodes before deriving a "
+                        "single bounded screen action"
+                    ),
+                ),
+            )
+
+        if not isinstance(inspected, dict):
+            return ()
+        visible = inspected.get("visible")
+        if not isinstance(visible, list):
+            return ()
+
+        target = plan.parameters.get("target")
+        if not isinstance(target, str) or not target:
+            return ()
+        wanted = _normalize(target)
+
+        matches: list[dict[str, Any]] = []
+        for node in visible:
+            if not isinstance(node, dict):
+                continue
+            labels = (
+                node.get("text"),
+                node.get("content_desc"),
+            )
+            if any(
+                isinstance(label, str)
+                and label
+                and _normalize(label) == wanted
+                for label in labels
+            ):
+                matches.append(node)
+
+        if len(matches) != 1:
+            return ()
+        bounds = matches[0].get("bounds")
+        center = bounds.get("center") if isinstance(bounds, dict) else None
+        if (
+            not isinstance(center, list)
+            or len(center) != 2
+            or not all(isinstance(value, int) for value in center)
+        ):
+            return ()
+
         return (
             WorkflowStep(
-                tool_name="android.screen.observe",
+                tool_name="android.ui.action",
                 arguments={
+                    "kind": "tap",
                     "expected_package": package,
-                    "label": "runtime-v02-adaptive",
+                    "x": center[0],
+                    "y": center[1],
                 },
                 purpose=(
-                    "Capture the verified foreground package under an exact "
-                    "package-scoped signed permission"
+                    f"Tap the unique visible node matching {target!r} inside "
+                    "the verified foreground package"
                 ),
             ),
         )

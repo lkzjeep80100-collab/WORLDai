@@ -57,6 +57,7 @@ class FakeController:
     def __init__(self):
         self.adb = FakeADB()
         self.calls = []
+        self.screen_version = 0
 
     def observe(self, label="core"):
         self.calls.append(("observe", label))
@@ -66,7 +67,11 @@ class FakeController:
         return UIHierarchy(
             [
                 UINode(
-                    text="Continue",
+                    text=(
+                        "Continue"
+                        if self.screen_version == 0
+                        else "Next"
+                    ),
                     content_desc="",
                     resource_id="id/continue",
                     class_name="android.widget.Button",
@@ -91,6 +96,7 @@ class FakeController:
     def tap(self, x, y, expected_package):
         self.assert_foreground(expected_package)
         self.calls.append(("tap", x, y))
+        self.screen_version += 1
 
     def tap_text(self, text, expected_package, exact=True):
         self.assert_foreground(expected_package)
@@ -217,7 +223,8 @@ with tempfile.TemporaryDirectory() as tmpdir:
     assert allowed.status == ToolStatus.COMPLETED
     assert runtime.lifecycle.state == CoreState.LISTEN
     assert ("tap", 50, 50) in controller.calls
-    print("SIGNED PACKAGE-SCOPED UI ACTION: OK")
+    assert allowed.output["ui_changed"] is True
+    print("SIGNED PACKAGE-SCOPED UI ACTION + UI CHANGE: OK")
 
     plan(runtime)
     wrong_scope = executor.execute(

@@ -142,10 +142,27 @@ def register_android_tools(
             ),
         )
 
+    def _ui_signature() -> tuple[tuple[Any, ...], ...]:
+        hierarchy = controller.inspect()
+        return tuple(
+            (
+                node.text,
+                node.content_desc,
+                node.resource_id,
+                node.class_name,
+                node.bounds.left,
+                node.bounds.top,
+                node.bounds.right,
+                node.bounds.bottom,
+            )
+            for node in hierarchy.visible_nodes()
+        )
+
     def ui_action(args: dict[str, Any]) -> dict[str, Any]:
         package = _required_package(args)
         kind = args.get("kind")
         before = controller.assert_foreground(package)
+        before_signature = _ui_signature()
 
         if kind == "tap":
             allowed = {"kind", "expected_package", "x", "y"}
@@ -220,13 +237,29 @@ def register_android_tools(
                 "kind must be tap, tap_text, swipe, or text"
             )
 
-        time.sleep(0.2)
+        deadline = time.monotonic() + 2.0
         after = controller.adb.current_package()
+        after_signature = before_signature
+        while time.monotonic() < deadline:
+            if after != package:
+                break
+            try:
+                after_signature = _ui_signature()
+            except Exception:
+                after_signature = before_signature
+            if after_signature != before_signature:
+                break
+            time.sleep(0.1)
+            after = controller.adb.current_package()
+
         return {
             "kind": kind,
             "expected_package": package,
             "before_package": before,
             "after_package": after,
+            "ui_changed": after_signature != before_signature,
+            "before_visible_nodes": len(before_signature),
+            "after_visible_nodes": len(after_signature),
         }
 
     def verify_ui_action(
