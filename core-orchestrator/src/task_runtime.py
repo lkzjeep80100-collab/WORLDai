@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 from threading import RLock
@@ -14,6 +14,7 @@ import uuid
 from founder_mode import install_exact_android_grant
 from lifecycle import CoreState
 from multi_step import WorkflowStatus
+from permissions import Authorization, RiskLevel
 
 
 def utc_now() -> str:
@@ -364,6 +365,112 @@ class PersistentTaskRuntime:
                 permission_required=None,
             )
         )
+
+    @staticmethod
+    def _pending_tool_request(task: CoreTask) -> tuple[str, dict[str, Any]]:
+        result = task.result
+        if not isinstance(result, dict):
+            raise ValueError("waiting task has no persisted result")
+        kind = result.get("kind")
+        if kind == "single-step":
+            tool = result.get("tool")
+            arguments = result.get("arguments", {})
+        elif kind == "workflow":
+            steps = result.get("steps")
+            if not isinstance(steps, list):
+                raise ValueError("waiting workflow has no persisted steps")
+            pending = next(
+                (
+                    item
+                    for item in reversed(steps)
+                    if isinstance(item, dict)
+                    and item.get("status") == "PERMISSION_REQUIRED"
+                ),
+                None,
+            )
+            if pending is None:
+                raise ValueError("waiting workflow has no pending permission step")
+            tool = pending.get("tool")
+            arguments = pending.get("arguments", {})
+        else:
+            raise ValueError("unsupported waiting task result kind")
+        if not isinstance(tool, str) or not isinstance(arguments, dict):
+            raise ValueError("invalid persisted permission request")
+        return tool, dict(arguments)
+
+    def approve_once(self, task_id: str, *, minutes: int = 15) -> str:
+        if not 1 <= minutes <= 60:
+            raise ValueError("approval minutes must be between 1 and 60")
+        task = self.store.get(task_id)
+        if task.state != TaskState.WAITING_PERMISSION:
+            raise ValueError("only WAITING_PERMISSION tasks can be approved")
+
+        tool, arguments = self._pending_tool_request(task)
+        definition = self.components.registry.get(tool)
+        if definition.risk not in {
+            RiskLevel.MODERATE_EXTERNAL,
+            RiskLevel.SENSITIVE,
+        }:
+            raise PermissionError(
+                "one-time approval only applies to risk levels 2 and 3"
+            )
+
+        permission_context = definition.permission_context(arguments)
+        allowed_context = {
+            "amount",
+            "destination",
+            "service",
+            "permission_scope",
+            "account",
+            "irreversible",
+            "strategic_objective",
+        }
+        unknown = set(permission_context) - allowed_context
+        if unknown:
+            raise ValueError(
+                f"unsupported permission fields: {sorted(unknown)}"
+            )
+        if bool(permission_context.get("irreversible")):
+            raise PermissionError(
+                "irreversible actions require separate human intervention"
+            )
+
+        persisted = task.permission_required or {}
+        if persisted.get("tool") != definition.name:
+            raise ValueError("persisted permission tool does not match task")
+        if persisted.get("risk") != int(definition.risk):
+            raise ValueError("persisted permission risk does not match registry")
+
+        authorization_store = self.components.permissions.authorization_store
+        if authorization_store is None:
+            raise RuntimeError("signed authorization store is unavailable")
+
+        authorization = Authorization(
+            action=definition.name,
+            actor=task.actor,
+            max_risk=definition.risk,
+            amount=permission_context.get("amount"),
+            destination=permission_context.get("destination"),
+            service=permission_context.get("service"),
+            permission_scope=permission_context.get("permission_scope"),
+            account=permission_context.get("account"),
+            irreversible=False,
+            strategic_objective=permission_context.get(
+                "strategic_objective"
+            ),
+            granted_by="founder-chat-approval",
+        )
+        expires_at = (
+            datetime.now(timezone.utc) + timedelta(minutes=minutes)
+        ).isoformat()
+        authorization_id = authorization_store.install(
+            authorization_store.authority.issue(
+                authorization,
+                expires_at=expires_at,
+            )
+        )
+        self.store.resume(task_id)
+        return authorization_id
 
     def run_task(self, task_id: str) -> CoreTask:
         task = self.store.get(task_id)

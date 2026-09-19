@@ -11,6 +11,16 @@ from registry import ToolRegistry, ToolNotFound
 
 class RouteIntent(str, Enum):
     PROJECT_STATUS = "PROJECT_STATUS"
+    PROJECT_FIND = "PROJECT_FIND"
+    GIT_STATUS = "GIT_STATUS"
+    RUN_REPOSITORY_TEST = "RUN_REPOSITORY_TEST"
+    PYTHON_COMPILE = "PYTHON_COMPILE"
+    GIT_DIFF_CHECK = "GIT_DIFF_CHECK"
+    GIT_CACHED_DIFF_CHECK = "GIT_CACHED_DIFF_CHECK"
+    GIT_STAGE = "GIT_STAGE"
+    GIT_COMMIT = "GIT_COMMIT"
+    GIT_PUSH_MAIN = "GIT_PUSH_MAIN"
+    RUNTIME_RELOAD = "RUNTIME_RELOAD"
     OPEN_ANDROID_SETTINGS = "OPEN_ANDROID_SETTINGS"
     UNSUPPORTED = "UNSUPPORTED"
 
@@ -56,6 +66,22 @@ class BrainRouter:
         "where are we with worldai",
     )
 
+    CORE_INTEGRATION_PATHS = (
+        "core-android/runtime_ctl.sh",
+        "core-android/runtime_daemon.py",
+        "core-android/src/android_tools.py",
+        "core-android/src/approval_transport.py",
+        "core-android/tests/test_approval_transport.py",
+        "core-orchestrator/src/bootstrap.py",
+        "core-orchestrator/src/task_runtime.py",
+        "core-orchestrator/tests/test_task_runtime.py",
+        "core-router/src/router.py",
+        "core-router/tests/test_router.py",
+        "core-tools/src/terminal_tools.py",
+        "core-tools/tests/test_terminal_tools.py",
+        "docs/CORE_ANDROID_PERSISTENCE_v0.1.1.md",
+    )
+
     def __init__(self, registry: ToolRegistry) -> None:
         self.registry = registry
 
@@ -89,6 +115,170 @@ class BrainRouter:
                 tool_name="android.app.open",
                 arguments={"package": "com.android.settings"},
                 reason="Explicit request to open Android Settings",
+                memory_records_considered=memory_count,
+            )
+
+        wants_runtime_reload = ("recharge runtime core" in normalized or "reload runtime core" in normalized)
+        if wants_runtime_reload and self._tool_available("terminal.runtime_reload_request"):
+            return RoutePlan(
+                intent=RouteIntent.RUNTIME_RELOAD,
+                tool_name="terminal.runtime_reload_request",
+                arguments={},
+                reason="Explicit request for controlled CORE runtime self-reload",
+                memory_records_considered=memory_count,
+            )
+
+        wants_git_diff_check = ("git diff check" in normalized or "verifie le diff git" in normalized or "verifie diff git" in normalized)
+        if wants_git_diff_check and self._tool_available("terminal.git_diff_check"):
+            return RoutePlan(
+                intent=RouteIntent.GIT_DIFF_CHECK,
+                tool_name="terminal.git_diff_check",
+                arguments={},
+                reason="Explicit request for fixed git diff whitespace validation",
+                memory_records_considered=memory_count,
+            )
+
+        wants_cached_check = (
+            "git cached diff check" in normalized
+            or "verifie le diff git stage" in normalized
+        )
+        if (
+            wants_cached_check
+            and self._tool_available("terminal.git_cached_diff_check")
+        ):
+            return RoutePlan(
+                intent=RouteIntent.GIT_CACHED_DIFF_CHECK,
+                tool_name="terminal.git_cached_diff_check",
+                arguments={},
+                reason="Explicit request to validate the staged git diff",
+                memory_records_considered=memory_count,
+            )
+
+        wants_stage_core = (
+            "stage core integration" in normalized
+            or "stage core update" in normalized
+        )
+        if wants_stage_core and self._tool_available("terminal.git_stage"):
+            return RoutePlan(
+                intent=RouteIntent.GIT_STAGE,
+                tool_name="terminal.git_stage",
+                arguments={"paths": list(self.CORE_INTEGRATION_PATHS)},
+                reason="Explicit request to stage the bounded CORE integration file set",
+                memory_records_considered=memory_count,
+            )
+
+        wants_commit_core = (
+            "commit core integration" in normalized
+            or "commit core update" in normalized
+        )
+        if wants_commit_core and self._tool_available("terminal.git_commit"):
+            return RoutePlan(
+                intent=RouteIntent.GIT_COMMIT,
+                tool_name="terminal.git_commit",
+                arguments={
+                    "message": (
+                        "integrate scoped terminal approvals and runtime bridge"
+                    )
+                },
+                reason="Explicit request to commit the already staged CORE integration",
+                memory_records_considered=memory_count,
+            )
+
+        wants_push_core = (
+            "push core main" in normalized
+            or "push worldai main" in normalized
+        )
+        if wants_push_core and self._tool_available("terminal.git_push_main"):
+            return RoutePlan(
+                intent=RouteIntent.GIT_PUSH_MAIN,
+                tool_name="terminal.git_push_main",
+                arguments={},
+                reason="Explicit request to push WORLDai main to origin",
+                memory_records_considered=memory_count,
+            )
+
+        wants_python_compile = ("compile terminal tools" in normalized or "verifie syntaxe terminal tools" in normalized)
+        if wants_python_compile and self._tool_available("terminal.python_compile"):
+            return RoutePlan(
+                intent=RouteIntent.PYTHON_COMPILE,
+                tool_name="terminal.python_compile",
+                arguments={"path": "core-tools/src/terminal_tools.py"},
+                reason="Explicit request to syntax-check the CORE terminal tools source",
+                memory_records_considered=memory_count,
+            )
+
+        wants_git_status = ("git status" in normalized or "statut git" in normalized)
+        if wants_git_status and self._tool_available("terminal.git_status"):
+            return RoutePlan(
+                intent=RouteIntent.GIT_STATUS,
+                tool_name="terminal.git_status",
+                arguments={},
+                reason="Explicit request for read-only WORLDai git status",
+                memory_records_considered=memory_count,
+            )
+
+        fixed_repository_tests = (
+            (
+                ("test terminal", "terminal test"),
+                "core-tools/tests/test_terminal_tools.py",
+                "terminal-tools",
+            ),
+            (
+                ("test executor", "executor test"),
+                "core-tools/tests/test_executor.py",
+                "tool-executor",
+            ),
+            (
+                ("test registry", "registry test"),
+                "core-tools/tests/test_registry.py",
+                "tool-registry",
+            ),
+            (
+                ("test permissions", "permissions test"),
+                "core-permissions/tests/test_permissions.py",
+                "permission-engine",
+            ),
+            (
+                ("test router", "router test"),
+                "core-router/tests/test_router.py",
+                "brain-router",
+            ),
+            (
+                ("test task runtime", "test persistent task runtime"),
+                "core-orchestrator/tests/test_task_runtime.py",
+                "persistent-task-runtime",
+            ),
+            (
+                ("test approval transport", "test transport approbation"),
+                "core-android/tests/test_approval_transport.py",
+                "approval-transport",
+            ),
+        )
+        if self._tool_available("terminal.python_test"):
+            for patterns, path, label in fixed_repository_tests:
+                if any(pattern in normalized for pattern in patterns):
+                    return RoutePlan(
+                        intent=RouteIntent.RUN_REPOSITORY_TEST,
+                        tool_name="terminal.python_test",
+                        arguments={"path": path},
+                        reason=(
+                            "Explicit request to execute the fixed "
+                            f"{label} repository test"
+                        ),
+                        memory_records_considered=memory_count,
+                    )
+
+        wants_project_find = (
+            ("liste" in normalized or "list" in normalized or "find" in normalized)
+            and ("fichier" in normalized or "file" in normalized)
+            and "core-android" in normalized
+        )
+        if wants_project_find and self._tool_available("terminal.project_find"):
+            return RoutePlan(
+                intent=RouteIntent.PROJECT_FIND,
+                tool_name="terminal.project_find",
+                arguments={"path": "core-android", "maxdepth": 3, "type": "f"},
+                reason="Explicit request to list files inside the CORE Android project tree",
                 memory_records_considered=memory_count,
             )
 

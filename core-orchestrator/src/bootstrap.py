@@ -13,6 +13,7 @@ from core_loop import CoreLoop
 from executor import ToolExecutor
 from identity_memory import IdentityMemoryAuthorizer
 from local_tools import build_default_registry
+from terminal_tools import register_terminal_tools
 from memory_engine import MemoryEngine
 from multi_step import MultiStepLoop
 from permissions import PermissionEngine
@@ -43,6 +44,7 @@ def build_components(project_root: str | Path) -> CoreComponents:
     root = Path(project_root).resolve()
     runtime = CoreRuntime()
     registry = build_default_registry(root)
+    register_terminal_tools(registry, root)
 
     android = AndroidUIController(
         build_android_backend(root),

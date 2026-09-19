@@ -22,6 +22,7 @@ for path in (
 ):
     sys.path.insert(0, str(path))
 
+from approval_transport import ApprovalFileTransport
 from bootstrap import build_components
 from mission_transport import MissionFileTransport
 from native_client import NativeAccessibilityClient
@@ -30,6 +31,7 @@ from task_runtime import PersistentTaskRuntime, TaskStore
 
 STATE = ROOT / "core-android" / "state"
 TASK_STORE = ROOT / "core-runtime" / "state" / "tasks.json"
+RELOAD_REQUEST = STATE / "runtime-v02.reload"
 
 
 def atomic_json(path: Path, payload: dict) -> None:
@@ -116,17 +118,35 @@ def main(argv: list[str]) -> int:
         submit=submit_mission,
     )
 
+    def approve_task(task_id: str, approval_id: str) -> str:
+        components = build_components(ROOT)
+        try:
+            return PersistentTaskRuntime(
+                store,
+                components,
+            ).approve_once(task_id)
+        finally:
+            components.close()
+
+    approvals = ApprovalFileTransport(
+        STATE,
+        approve=approve_task,
+    )
+
     started_at = time.time()
     print("CORE Android Runtime v0.2")
     print(f"Recovered interrupted tasks: {recovered}")
     print(f"Mission inbox: {missions.inbox}")
+    print(f"Approval inbox: {approvals.inbox}")
     print("Mission ingress cannot choose tools, risk or authorization.")
+    print("Approval ingress can only approve one persisted waiting task.")
     print("No arbitrary shell transport.")
 
     last_heartbeat = 0.0
     try:
         while True:
             missions.process_pending()
+            approvals.process_pending()
 
             task = store.next_queued()
             if task is not None:
@@ -151,6 +171,15 @@ def main(argv: list[str]) -> int:
             if args.once:
                 heartbeat(store, started_at=started_at)
                 return 0
+
+            if RELOAD_REQUEST.exists():
+                RELOAD_REQUEST.unlink()
+                heartbeat(store, started_at=started_at)
+                print("CORE controlled reload requested.", flush=True)
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                lock_file.close()
+                os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *argv[1:]])
+
             time.sleep(args.interval)
     except KeyboardInterrupt:
         heartbeat(store, started_at=started_at)

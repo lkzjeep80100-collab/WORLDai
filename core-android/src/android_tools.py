@@ -109,10 +109,19 @@ def register_android_tools(
         if not isinstance(package, str) or not package:
             raise ValueError("package must be a non-empty string")
         controller.launch_package(package)
-        time.sleep(0.5)
+
+        # Android/HyperOS may accept the launch immediately while the
+        # foreground transition finishes asynchronously. Verify the actual
+        # package instead of treating a fixed 500 ms delay as authoritative.
+        foreground = controller.adb.current_package()
+        deadline = time.monotonic() + 4.0
+        while foreground != package and time.monotonic() < deadline:
+            time.sleep(0.1)
+            foreground = controller.adb.current_package()
+
         return {
             "requested_package": package,
-            "foreground_package": controller.adb.current_package(),
+            "foreground_package": foreground,
         }
 
     def verify_open_app(

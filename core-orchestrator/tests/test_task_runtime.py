@@ -106,6 +106,51 @@ with tempfile.TemporaryDirectory() as tmpdir:
     finally:
         components.close()
 
+    terminal_tests = root / "core-tools" / "tests"
+    terminal_tests.mkdir(parents=True, exist_ok=True)
+    terminal_test = terminal_tests / "test_terminal_tools.py"
+    terminal_test.write_text(
+        "print('TEMP TERMINAL TEST PASS')\n",
+        encoding="utf-8",
+    )
+
+    guarded = store.create(
+        "test terminal",
+        actor="CORE",
+        source="test",
+    )
+    components = build_components(root)
+    try:
+        runner = PersistentTaskRuntime(store, components)
+        waiting = runner.run_task(guarded.id)
+        assert waiting.state == TaskState.WAITING_PERMISSION
+        assert waiting.permission_required["tool"] == "terminal.python_test"
+        assert waiting.permission_required["risk"] == 3
+        authorization_id = runner.approve_once(guarded.id, minutes=5)
+        assert isinstance(authorization_id, str) and authorization_id
+        assert store.get(guarded.id).state == TaskState.QUEUED
+        completed = runner.run_task(guarded.id)
+        assert completed.state == TaskState.COMPLETED
+        assert completed.attempts == 2
+        assert "TEMP TERMINAL TEST PASS" in completed.result["output"]["stdout"]
+        print("SIGNED ONE-TIME SENSITIVE APPROVAL RESUMES TASK: OK")
+
+        terminal_test.write_text(
+            "print('CHANGED TERMINAL TEST PASS')\n",
+            encoding="utf-8",
+        )
+        changed = store.create(
+            "test terminal",
+            actor="CORE",
+            source="test",
+        )
+        changed_waiting = runner.run_task(changed.id)
+        assert changed_waiting.state == TaskState.WAITING_PERMISSION
+        assert changed_waiting.permission_required["tool"] == "terminal.python_test"
+        print("CODE HASH CHANGE REQUIRES NEW APPROVAL: OK")
+    finally:
+        components.close()
+
     unsupported = store.create(
         "Raconte-moi une histoire",
         actor="CORE",
