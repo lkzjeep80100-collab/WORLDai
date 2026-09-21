@@ -258,6 +258,63 @@ with tempfile.TemporaryDirectory() as tmpdir:
     assert native_atomic.output["action_result"]["package_after"] == "com.example"
     print("NATIVE ATOMIC GESTURE PACKAGE VERIFICATION: OK")
 
+    install_scope(
+        auth_store,
+        authority,
+        action="interaction.observe",
+        package="ai.world.core",
+        scope=INTERACTION_OBSERVE_SCOPE,
+    )
+    controller.adb.package = "com.openai.chatgpt"
+    plan(runtime)
+    recovered_observe = executor.execute(
+        "interaction.observe",
+        arguments={
+            "channel": "browser",
+            "expected_package": "ai.world.core",
+            "ensure_foreground": True,
+            "settle_ms": 0,
+        },
+        actor="CORE",
+    )
+    assert recovered_observe.status == ToolStatus.COMPLETED
+    assert recovered_observe.output["package"] == "ai.world.core"
+    print("CORE BROWSER OBSERVE AUTO-FOREGROUND: OK")
+
+    install_scope(
+        auth_store,
+        authority,
+        action="interaction.perform",
+        package="ai.world.core",
+        scope=INTERACTION_ACTION_SCOPE,
+    )
+    controller.adb.package = "com.openai.chatgpt"
+    plan(runtime)
+    reversible_scroll = executor.execute(
+        "interaction.perform",
+        arguments={
+            "channel": "android",
+            "expected_package": "ai.world.core",
+            "action": {
+                "kind": "swipe",
+                "x1": 50,
+                "y1": 90,
+                "x2": 50,
+                "y2": 40,
+                "duration_ms": 150,
+            },
+            "ensure_foreground": True,
+            "postcondition": {
+                "kind": "native_action_ok",
+            },
+        },
+        actor="CORE",
+    )
+    assert reversible_scroll.status == ToolStatus.COMPLETED
+    assert reversible_scroll.output["postcondition_met"] is True
+    assert reversible_scroll.output["action_result"]["ok"] is True
+    print("BOUNDED CORE BROWSER SWIPE DISPATCH PROOF: OK")
+
     controller.adb.package = "com.other"
     controller.ui_text = "Continue"
     plan(runtime)
