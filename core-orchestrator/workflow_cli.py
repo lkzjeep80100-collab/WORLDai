@@ -22,17 +22,29 @@ from bootstrap import build_components
 
 
 def main(argv: list[str]) -> int:
-    goal = " ".join(argv[1:]).strip()
+    args = list(argv[1:])
+    workflow_id = None
+    if len(args) >= 2 and args[0] == "--workflow-id":
+        workflow_id = args[1].strip()
+        args = args[2:]
+        if not workflow_id:
+            print("--workflow-id requires a non-empty value")
+            return 2
+
+    goal = " ".join(args).strip()
     if not goal:
         print(
             'Usage: python core-orchestrator/workflow_cli.py '
-            '"Analyse WORLDai et dis-moi ce qu il manque"'
+            '[--workflow-id ID] "workflow goal"'
         )
         return 2
 
     components = build_components(ROOT)
     try:
-        result = components.workflow.handle_goal(goal)
+        result = components.workflow.handle_goal(
+            goal,
+            workflow_id=workflow_id,
+        )
         output = {
             "status": result.status.value,
             "intent": result.plan.intent.value,
