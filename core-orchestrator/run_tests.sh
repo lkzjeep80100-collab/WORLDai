@@ -19,6 +19,8 @@ python core-orchestrator/tests/test_interaction_mission.py
 echo
 python core-orchestrator/tests/test_adaptive_interaction_mission.py
 echo
+python core-orchestrator/tests/test_goal_interaction_mission.py
+echo
 python core-orchestrator/tests/test_task_runtime.py
 
 echo
