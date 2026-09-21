@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from android_tools import register_android_tools
+from interaction_tools import register_interaction_tools
 from backend_factory import build_android_backend
 from audit import AuditLog
 from authority import AuthorizationAuthority
@@ -53,6 +54,7 @@ def build_components(project_root: str | Path) -> CoreComponents:
         state_dir=root / "core-android" / "state",
     )
     register_android_tools(registry, android)
+    register_interaction_tools(registry, android)
 
     authority = AuthorizationAuthority.open_or_create(
         root / "core-permissions" / "state" / "founder.authority.key"
