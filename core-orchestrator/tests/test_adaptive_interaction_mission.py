@@ -113,7 +113,15 @@ with tempfile.TemporaryDirectory() as tmpdir:
     ))
 
     def perform(args):
-        selector = args["action"]["selector"]
+        action = args["action"]
+        if action["kind"] == "swipe":
+            calls["perform"].append("swipe")
+            return {
+                "postcondition_met": True,
+                "action_kind": "swipe",
+                "action_result": {"package_after": PACKAGE},
+            }
+        selector = action["selector"]
         calls["perform"].append(selector)
         return {
             "postcondition_met": True,
@@ -162,12 +170,13 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
     assert result.status == WorkflowStatus.COMPLETED
     assert calls["open"] == 1
-    assert calls["observe"] == 3
-    assert calls["perform"] == ["Continuer", "Suivant"]
+    assert calls["observe"] == 4
+    assert calls["perform"] == ["Continuer", "Suivant", "swipe"]
     assert "Payer" not in calls["perform"]
-    assert result.summary["actions_performed"] == 2
-    assert result.summary["observations"] == 3
+    assert result.summary["actions_performed"] == 3
+    assert result.summary["observations"] == 4
     assert result.summary["clicked_labels"] == ["Continuer", "Suivant"]
+    assert result.summary["scrolls_performed"] == 1
     assert result.summary["terminated_safely"] is True
     assert journals.load("v016-adaptive-test").status == WorkflowJournalStatus.COMPLETED
     print("SAFE CONTROLS CLICKED; SENSITIVE CONTROL REFUSED: OK")
@@ -180,8 +189,9 @@ with tempfile.TemporaryDirectory() as tmpdir:
         plan,
         [{"tool": "interaction.observe", "output": ambiguous}],
     )
-    assert step == ()
-    print("AMBIGUOUS SAFE LABEL DOES NOT ACT: OK")
+    assert len(step) == 1
+    assert step[0].arguments["action"]["kind"] == "swipe"
+    print("AMBIGUOUS SAFE LABEL DOES NOT CLICK; SCROLL ONLY: OK")
     memory.close()
 
 print("CORE ADAPTIVE INTERACTION MISSION v0.16: PASS")
