@@ -138,6 +138,38 @@ class MultiStepPlanner:
         "not now",
         "fermer",
         "close",
+        "commencer",
+        "start",
+        "begin",
+        "reessayer",
+        "réessayer",
+        "retry",
+        "try again",
+        "ignorer",
+        "skip",
+        "passer",
+        "annuler",
+        "cancel",
+        "retour",
+        "back",
+        "precedent",
+        "précédent",
+        "previous",
+        "voir plus",
+        "show more",
+        "details",
+        "détails",
+        "developper",
+        "développer",
+        "expand",
+        "reduire",
+        "réduire",
+        "collapse",
+        "actualiser",
+        "refresh",
+        "accueil",
+        "home",
+        "menu",
     )
 
     BLOCKED_BROWSER_TOKENS = (
@@ -421,10 +453,12 @@ class MultiStepPlanner:
                 memory_records_considered=memory_count,
                 parameters={
                     "expected_package": package,
-                    "max_cycles": 5,
+                    "max_cycles": 7,
+                    "max_scrolls": 2,
                     "objective_id": "completion_marker",
                     "terminal_labels": list(self.TERMINAL_BROWSER_LABELS),
                     "safe_labels": list(self.SAFE_BROWSER_LABELS),
+                    "extended_reversible_policy": True,
                     "goal_interaction_mission": True,
                 },
             )
@@ -471,8 +505,10 @@ class MultiStepPlanner:
                 memory_records_considered=memory_count,
                 parameters={
                     "expected_package": package,
-                    "max_cycles": 3,
+                    "max_cycles": 5,
+                    "max_scrolls": 2,
                     "safe_labels": list(self.SAFE_BROWSER_LABELS),
+                    "extended_reversible_policy": True,
                     "adaptive_interaction_mission": True,
                 },
             )
@@ -695,7 +731,12 @@ class MultiStepPlanner:
                 if item.get("tool") == "interaction.perform"
                 and isinstance(item.get("output"), dict)
             ]
-            max_cycles = int(plan.parameters.get("max_cycles", 5))
+            max_cycles = int(plan.parameters.get("max_cycles", 7))
+            max_scrolls = int(plan.parameters.get("max_scrolls", 2))
+            scrolls = [
+                item for item in actions
+                if item.get("action_kind") == "swipe"
+            ]
             terminal_labels = plan.parameters.get("terminal_labels") or ()
             if not observations:
                 return ()
@@ -752,6 +793,36 @@ class MultiStepPlanner:
                             ),
                         ),
                     )
+                if len(scrolls) < max_scrolls:
+                    cycle = len(actions) + 1
+                    return (
+                        WorkflowStep(
+                            tool_name="interaction.perform",
+                            arguments={
+                                "channel": "android",
+                                "expected_package": "ai.world.core",
+                                "action": {
+                                    "kind": "swipe",
+                                    "x1": 500,
+                                    "y1": 1350,
+                                    "x2": 500,
+                                    "y2": 850,
+                                    "duration_ms": 250,
+                                },
+                                "ensure_foreground": True,
+                                "postcondition": {
+                                    "kind": "native_package_equals",
+                                    "value": "ai.world.core",
+                                },
+                                "timeout_seconds": 1.0,
+                                "cycle": cycle,
+                            },
+                            purpose=(
+                                f"Goal cycle {cycle}: bounded exploratory "
+                                "micro-scroll inside CORE Browser"
+                            ),
+                        ),
+                    )
                 return ()
 
             cycle = len(actions) + 1
@@ -794,7 +865,12 @@ class MultiStepPlanner:
                 if item.get("tool") == "interaction.perform"
                 and isinstance(item.get("output"), dict)
             ]
-            max_cycles = int(plan.parameters.get("max_cycles", 3))
+            max_cycles = int(plan.parameters.get("max_cycles", 5))
+            max_scrolls = int(plan.parameters.get("max_scrolls", 2))
+            scrolls = [
+                item for item in actions
+                if item.get("action_kind") == "swipe"
+            ]
             if not observations:
                 return ()
             if len(actions) >= max_cycles:
@@ -842,6 +918,36 @@ class MultiStepPlanner:
                             purpose=(
                                 "Re-observe once because the browser DOM "
                                 "was still empty"
+                            ),
+                        ),
+                    )
+                if len(scrolls) < max_scrolls:
+                    cycle = len(actions) + 1
+                    return (
+                        WorkflowStep(
+                            tool_name="interaction.perform",
+                            arguments={
+                                "channel": "android",
+                                "expected_package": "ai.world.core",
+                                "action": {
+                                    "kind": "swipe",
+                                    "x1": 500,
+                                    "y1": 1350,
+                                    "x2": 500,
+                                    "y2": 850,
+                                    "duration_ms": 250,
+                                },
+                                "ensure_foreground": True,
+                                "postcondition": {
+                                    "kind": "native_package_equals",
+                                    "value": "ai.world.core",
+                                },
+                                "timeout_seconds": 1.0,
+                                "cycle": cycle,
+                            },
+                            purpose=(
+                                f"Adaptive cycle {cycle}: bounded exploratory "
+                                "micro-scroll inside CORE Browser"
                             ),
                         ),
                     )
