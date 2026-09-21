@@ -43,7 +43,6 @@ def grant(store, authority, action, scope):
         destination=PACKAGE,
         service=SERVICE,
         permission_scope=scope,
-        max_uses=10,
         granted_by="test-founder",
     )
     store.install(authority.issue(item))
