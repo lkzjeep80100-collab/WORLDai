@@ -117,7 +117,7 @@ final class BridgeServer {
         if ("status".equals(op)) {
             return ok()
                     .put("ready", true)
-                    .put("version", "0.1.7")
+                    .put("version", "0.1.8")
                     .put("transport", "loopback-accessibility")
                     .put("persistent", CoreKeepAliveService.isRunning())
                     .put("actions_enabled", CoreControlState.actionsEnabled(service));
@@ -220,7 +220,10 @@ final class BridgeServer {
                         request.getInt("y2"),
                         request.optInt("duration_ms", 300)
                 ), "swipe failed");
-                return ok();
+                return ok().put(
+                        "package_after",
+                        nullable(service.currentPackage())
+                );
             case "text":
                 requireActionsEnabled();
                 requireExpectedPackage(request);
