@@ -158,12 +158,22 @@ class AndroidUIController:
             for node in matches
             if node.enabled and node.bounds.right > node.bounds.left
         ]
-        if len(enabled) != 1:
+        clickable_enabled = [
+            node
+            for node in enabled
+            if node.clickable
+        ]
+        if len(clickable_enabled) == 1:
+            target = clickable_enabled[0]
+        elif len(enabled) == 1:
+            target = enabled[0]
+        else:
             raise UIPolicyError(
-                f"Expected exactly one matching node, got {len(enabled)}"
+                "Expected one clickable matching node or one unique matching node, "
+                f"got clickable={len(clickable_enabled)}, enabled={len(enabled)}"
             )
         return self.tap_node(
-            enabled[0],
+            target,
             expected_package=expected_package,
         )
 
@@ -176,9 +186,9 @@ class AndroidUIController:
         *,
         expected_package: str,
         duration_ms: int = 300,
-    ) -> None:
+    ) -> Any:
         self.assert_foreground(expected_package)
-        self.adb.swipe(
+        return self.adb.swipe(
             x1,
             y1,
             x2,
@@ -213,3 +223,64 @@ class AndroidUIController:
 
     def launch_package(self, package: str) -> None:
         self.adb.launch_package(package)
+
+    def launch_browser(self, url: str | None = None) -> None:
+        method = getattr(self.adb, "launch_browser", None)
+        if method is None:
+            raise UIPolicyError(
+                "Current Android backend does not expose CORE Browser launch"
+            )
+        method(url)
+
+    def browser_dom_snapshot(
+        self,
+        *,
+        expected_package: str,
+    ) -> list[dict[str, Any]]:
+        self.assert_foreground(expected_package)
+        method = getattr(self.adb, "dom_snapshot", None)
+        if method is None:
+            raise UIPolicyError(
+                "Current Android backend does not expose CORE Browser DOM"
+            )
+        result = method()
+        if not isinstance(result, list):
+            raise UIPolicyError("CORE Browser DOM snapshot is invalid")
+        return [item for item in result if isinstance(item, dict)]
+
+    def browser_dom_click(
+        self,
+        *,
+        expected_package: str,
+        by: str,
+        selector: str,
+    ) -> dict[str, Any]:
+        self.assert_foreground(expected_package)
+        method = getattr(self.adb, "dom_click", None)
+        if method is None:
+            raise UIPolicyError(
+                "Current Android backend does not expose CORE Browser DOM click"
+            )
+        result = method(by, selector)
+        if not isinstance(result, dict):
+            raise UIPolicyError("CORE Browser DOM click result is invalid")
+        return result
+
+    def browser_dom_fill(
+        self,
+        *,
+        expected_package: str,
+        by: str,
+        selector: str,
+        value: str,
+    ) -> dict[str, Any]:
+        self.assert_foreground(expected_package)
+        method = getattr(self.adb, "dom_fill", None)
+        if method is None:
+            raise UIPolicyError(
+                "Current Android backend does not expose CORE Browser DOM fill"
+            )
+        result = method(by, selector, value)
+        if not isinstance(result, dict):
+            raise UIPolicyError("CORE Browser DOM fill result is invalid")
+        return result
