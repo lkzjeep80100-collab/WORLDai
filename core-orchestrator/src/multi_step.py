@@ -273,6 +273,75 @@ class MultiStepLoop:
             if item.tool_result.status == ToolStatus.COMPLETED
         }
 
+        if plan.intent.value == "GOAL_CORE_BROWSER_NAVIGATION":
+            observations = [
+                item.tool_result.output
+                for item in step_results
+                if item.tool_result.tool == "interaction.observe"
+                and item.tool_result.status == ToolStatus.COMPLETED
+                and isinstance(item.tool_result.output, dict)
+            ]
+            actions = [
+                item.tool_result.output
+                for item in step_results
+                if item.tool_result.tool == "interaction.perform"
+                and item.tool_result.status == ToolStatus.COMPLETED
+                and isinstance(item.tool_result.output, dict)
+            ]
+            terminal_labels = {
+                str(item).strip().casefold()
+                for item in (plan.parameters.get("terminal_labels") or ())
+            }
+            terminal_label = None
+            for observation in observations:
+                raw = observation.get("raw")
+                if not isinstance(raw, list):
+                    continue
+                for element in raw:
+                    if not isinstance(element, dict):
+                        continue
+                    for value in (
+                        element.get("text"),
+                        element.get("aria_label"),
+                    ):
+                        if (
+                            isinstance(value, str)
+                            and value.strip().casefold() in terminal_labels
+                        ):
+                            terminal_label = value.strip()
+                            break
+                    if terminal_label is not None:
+                        break
+                if terminal_label is not None:
+                    break
+            clicked = [
+                (item.get("action_result") or {}).get("text")
+                for item in actions
+                if isinstance(item.get("action_result"), dict)
+                and (item.get("action_result") or {}).get("text")
+            ]
+            reached = terminal_label is not None
+            return {
+                "objective_id": plan.parameters.get("objective_id"),
+                "objective_reached": reached,
+                "terminal_label": terminal_label,
+                "expected_package": plan.parameters.get("expected_package"),
+                "observations": len(observations),
+                "actions_performed": len(actions),
+                "clicked_labels": clicked,
+                "max_cycles": plan.parameters.get("max_cycles"),
+                "terminated_safely": True,
+                "completed_steps": len(step_results),
+                "conclusion": (
+                    "Goal-directed CORE Browser mission reached its verified "
+                    "terminal condition."
+                    if reached
+                    else
+                    "Goal-directed CORE Browser mission stopped safely before "
+                    "the terminal condition was reached."
+                ),
+            }
+
         if plan.intent.value == "ADAPTIVE_CORE_BROWSER_NAVIGATION":
             observations = [
                 item.tool_result.output

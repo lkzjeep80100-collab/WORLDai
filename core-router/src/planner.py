@@ -16,6 +16,7 @@ class WorkflowIntent(str, Enum):
     TEST_ANDROID_SCREEN_INTERACTION = "TEST_ANDROID_SCREEN_INTERACTION"
     VERIFY_CORE_BROWSER_INTERACTION = "VERIFY_CORE_BROWSER_INTERACTION"
     ADAPTIVE_CORE_BROWSER_NAVIGATION = "ADAPTIVE_CORE_BROWSER_NAVIGATION"
+    GOAL_CORE_BROWSER_NAVIGATION = "GOAL_CORE_BROWSER_NAVIGATION"
     UNSUPPORTED = "UNSUPPORTED"
 
 
@@ -108,6 +109,24 @@ class MultiStepPlanner:
         "teste mission adaptive core browser",
         "mission adaptive core browser",
         "adaptive core browser mission",
+    )
+
+    CORE_BROWSER_GOAL_PATTERNS = (
+        "test mission objectif core browser",
+        "teste mission objectif core browser",
+        "mission objectif core browser",
+        "goal core browser mission",
+    )
+
+    TERMINAL_BROWSER_LABELS = (
+        "termine",
+        "terminé",
+        "done",
+        "success",
+        "succes",
+        "succès",
+        "complete",
+        "completed",
     )
 
     SAFE_BROWSER_LABELS = (
@@ -206,6 +225,29 @@ class MultiStepPlanner:
         return None
 
     @classmethod
+    def _browser_objective_reached(
+        cls,
+        observation: dict[str, Any],
+        labels: Iterable[str],
+    ) -> str | None:
+        raw = observation.get("raw")
+        if not isinstance(raw, list):
+            return None
+        wanted = {_normalize(item) for item in labels}
+        for element in raw:
+            if not isinstance(element, dict):
+                continue
+            for value in (
+                element.get("text"),
+                element.get("aria_label"),
+            ):
+                if not isinstance(value, str) or not value.strip():
+                    continue
+                if _normalize(value) in wanted:
+                    return value.strip()
+        return None
+
+    @classmethod
     def _tap_target(cls, message: str) -> str | None:
         stripped = message.strip()
         for left, right in (("«", "»"), ('"', '"')):
@@ -242,6 +284,12 @@ class MultiStepPlanner:
             pattern in normalized for pattern in self.GAP_PATTERNS
         ):
             return WorkflowIntent.ANALYZE_PROJECT_GAPS
+
+        if any(
+            pattern in normalized
+            for pattern in self.CORE_BROWSER_GOAL_PATTERNS
+        ):
+            return WorkflowIntent.GOAL_CORE_BROWSER_NAVIGATION
 
         if any(
             pattern in normalized
@@ -329,6 +377,56 @@ class MultiStepPlanner:
                     "project-gap conclusion"
                 ),
                 memory_records_considered=memory_count,
+            )
+
+        if intent == WorkflowIntent.GOAL_CORE_BROWSER_NAVIGATION:
+            required = (
+                "interaction.open",
+                "interaction.observe",
+                "interaction.perform",
+            )
+            if not self._require_tools(required):
+                return WorkflowPlan(
+                    intent=WorkflowIntent.UNSUPPORTED,
+                    reason="Required goal-navigation tools are unavailable",
+                    memory_records_considered=memory_count,
+                )
+            package = "ai.world.core"
+            return WorkflowPlan(
+                intent=intent,
+                steps=(
+                    WorkflowStep(
+                        tool_name="interaction.open",
+                        arguments={
+                            "kind": "browser",
+                            "expected_package": package,
+                        },
+                        purpose="Bring CORE Browser to foreground",
+                    ),
+                    WorkflowStep(
+                        tool_name="interaction.observe",
+                        arguments={
+                            "channel": "browser",
+                            "expected_package": package,
+                            "cycle": 0,
+                            "settle_ms": 1200,
+                        },
+                        purpose="Observe the first goal-directed browser state",
+                    ),
+                ),
+                reason=(
+                    "v0.17 multi-page goal navigation with a fixed verified "
+                    "completion-marker objective"
+                ),
+                memory_records_considered=memory_count,
+                parameters={
+                    "expected_package": package,
+                    "max_cycles": 5,
+                    "objective_id": "completion_marker",
+                    "terminal_labels": list(self.TERMINAL_BROWSER_LABELS),
+                    "safe_labels": list(self.SAFE_BROWSER_LABELS),
+                    "goal_interaction_mission": True,
+                },
             )
 
         if intent == WorkflowIntent.ADAPTIVE_CORE_BROWSER_NAVIGATION:
@@ -583,6 +681,105 @@ class MultiStepPlanner:
         caller-provided risk or permission scope.
         """
         items = list(completed)
+
+        if plan.intent == WorkflowIntent.GOAL_CORE_BROWSER_NAVIGATION:
+            observations = [
+                item.get("output")
+                for item in items
+                if item.get("tool") == "interaction.observe"
+                and isinstance(item.get("output"), dict)
+            ]
+            actions = [
+                item.get("output")
+                for item in items
+                if item.get("tool") == "interaction.perform"
+                and isinstance(item.get("output"), dict)
+            ]
+            max_cycles = int(plan.parameters.get("max_cycles", 5))
+            terminal_labels = plan.parameters.get("terminal_labels") or ()
+            if not observations:
+                return ()
+            if self._browser_objective_reached(
+                observations[-1],
+                terminal_labels,
+            ):
+                return ()
+            if len(actions) >= max_cycles:
+                return ()
+
+            if len(observations) <= len(actions):
+                cycle = len(actions)
+                return (
+                    WorkflowStep(
+                        tool_name="interaction.observe",
+                        arguments={
+                            "channel": "browser",
+                            "expected_package": "ai.world.core",
+                            "cycle": cycle,
+                            "settle_ms": 900,
+                        },
+                        purpose=(
+                            f"Observe browser state after goal cycle {cycle}"
+                        ),
+                    ),
+                )
+
+            latest = observations[-1]
+            if (
+                len(observations) >= 2
+                and actions
+                and observations[-1].get("signature")
+                == observations[-2].get("signature")
+            ):
+                return ()
+
+            candidate = self._safe_browser_candidate(latest)
+            raw = latest.get("raw")
+            if candidate is None:
+                if isinstance(raw, list) and not raw and len(observations) < 2:
+                    return (
+                        WorkflowStep(
+                            tool_name="interaction.observe",
+                            arguments={
+                                "channel": "browser",
+                                "expected_package": "ai.world.core",
+                                "cycle": len(observations),
+                                "settle_ms": 1500,
+                            },
+                            purpose=(
+                                "Re-observe once because the goal page DOM "
+                                "was still empty"
+                            ),
+                        ),
+                    )
+                return ()
+
+            cycle = len(actions) + 1
+            return (
+                WorkflowStep(
+                    tool_name="interaction.perform",
+                    arguments={
+                        "channel": "browser",
+                        "expected_package": "ai.world.core",
+                        "action": {
+                            "kind": "dom_click",
+                            "by": "text",
+                            "selector": candidate,
+                        },
+                        "ensure_foreground": True,
+                        "postcondition": {
+                            "kind": "native_package_equals",
+                            "value": "ai.world.core",
+                        },
+                        "timeout_seconds": 1.0,
+                        "cycle": cycle,
+                    },
+                    purpose=(
+                        f"Goal cycle {cycle}: follow the unique allowlisted "
+                        f"navigation control {candidate!r}"
+                    ),
+                ),
+            )
 
         if plan.intent == WorkflowIntent.ADAPTIVE_CORE_BROWSER_NAVIGATION:
             observations = [
