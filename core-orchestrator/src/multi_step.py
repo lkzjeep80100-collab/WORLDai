@@ -320,6 +320,10 @@ class MultiStepLoop:
                 if isinstance(item.get("action_result"), dict)
                 and (item.get("action_result") or {}).get("text")
             ]
+            scrolls = sum(
+                1 for item in actions
+                if item.get("action_kind") == "swipe"
+            )
             reached = terminal_label is not None
             return {
                 "objective_id": plan.parameters.get("objective_id"),
@@ -329,7 +333,12 @@ class MultiStepLoop:
                 "observations": len(observations),
                 "actions_performed": len(actions),
                 "clicked_labels": clicked,
+                "scrolls_performed": scrolls,
                 "max_cycles": plan.parameters.get("max_cycles"),
+                "max_scrolls": plan.parameters.get("max_scrolls"),
+                "extended_reversible_policy": bool(
+                    plan.parameters.get("extended_reversible_policy")
+                ),
                 "terminated_safely": True,
                 "completed_steps": len(step_results),
                 "conclusion": (
@@ -363,17 +372,26 @@ class MultiStepLoop:
                 if isinstance(item.get("action_result"), dict)
                 and (item.get("action_result") or {}).get("text")
             ]
+            scrolls = sum(
+                1 for item in actions
+                if item.get("action_kind") == "swipe"
+            )
             return {
                 "expected_package": plan.parameters.get("expected_package"),
                 "observations": len(observations),
                 "actions_performed": len(actions),
                 "clicked_labels": clicked,
+                "scrolls_performed": scrolls,
                 "max_cycles": plan.parameters.get("max_cycles"),
+                "max_scrolls": plan.parameters.get("max_scrolls"),
+                "extended_reversible_policy": bool(
+                    plan.parameters.get("extended_reversible_policy")
+                ),
                 "terminated_safely": True,
                 "completed_steps": len(step_results),
                 "conclusion": (
-                    "Adaptive CORE Browser mission stopped within its bounded "
-                    "safe-navigation policy."
+                    "Adaptive CORE Browser mission stopped within its extended "
+                    "reversible-navigation policy."
                 ),
             }
 
