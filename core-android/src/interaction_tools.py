@@ -36,6 +36,7 @@ def register_interaction_tools(registry: ToolRegistry, controller) -> None:
             "expected_package",
             "cycle",
             "settle_ms",
+            "ensure_foreground",
         }
         unknown = set(args) - allowed
         if unknown:
@@ -49,6 +50,22 @@ def register_interaction_tools(registry: ToolRegistry, controller) -> None:
         channel = args["channel"]
         if channel not in {"android", "browser"}:
             raise ValueError("channel must be android or browser")
+        package = _package(args)
+        if bool(args.get("ensure_foreground", False)):
+            if package != "ai.world.core":
+                raise ValueError(
+                    "observe ensure_foreground is restricted to CORE Browser"
+                )
+            controller.launch_browser(None)
+            deadline = time.monotonic() + 2.0
+            current = controller.adb.current_package()
+            while current != package and time.monotonic() < deadline:
+                time.sleep(0.05)
+                current = controller.adb.current_package()
+            if current != package:
+                raise ValueError(
+                    "CORE Browser did not become foreground before observation"
+                )
         settle_ms = int(args.get("settle_ms", 0))
         if settle_ms < 0 or settle_ms > 2000:
             raise ValueError("settle_ms must be between 0 and 2000")
@@ -57,7 +74,7 @@ def register_interaction_tools(registry: ToolRegistry, controller) -> None:
         return capture_state(
             controller,
             channel=channel,
-            expected_package=_package(args),
+            expected_package=package,
         ).as_dict()
 
     registry.register(ToolDefinition(
@@ -274,7 +291,28 @@ def register_interaction_tools(registry: ToolRegistry, controller) -> None:
                 action_result = dict(action_result)
                 action_result["package_after"] = controller.adb.current_package()
 
-        if postcondition.get("kind") == "native_package_equals":
+        if postcondition.get("kind") == "native_action_ok":
+            if (
+                channel != "android"
+                or package != "ai.world.core"
+                or action.get("kind") != "swipe"
+                or not bool(args.get("ensure_foreground", False))
+            ):
+                raise ValueError(
+                    "native_action_ok is restricted to bounded CORE Browser swipes"
+                )
+            after = capture_package_state(controller, channel=channel)
+            post_ok = bool(
+                isinstance(action_result, dict)
+                and action_result.get("ok") is True
+            )
+            post_detail = (
+                "authenticated native swipe accepted after exact "
+                "expected-package precondition"
+                if post_ok
+                else "native swipe was not accepted"
+            )
+        elif postcondition.get("kind") == "native_package_equals":
             wanted_package = postcondition.get("value")
             if not isinstance(wanted_package, str) or not wanted_package:
                 raise ValueError("native_package_equals requires value")

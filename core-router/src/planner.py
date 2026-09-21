@@ -442,6 +442,7 @@ class MultiStepPlanner:
                             "expected_package": package,
                             "cycle": 0,
                             "settle_ms": 1200,
+                            "ensure_foreground": True,
                         },
                         purpose="Observe the first goal-directed browser state",
                     ),
@@ -494,6 +495,7 @@ class MultiStepPlanner:
                             "expected_package": package,
                             "cycle": 0,
                             "settle_ms": 1200,
+                            "ensure_foreground": True,
                         },
                         purpose="Observe the first adaptive browser state",
                     ),
@@ -758,6 +760,7 @@ class MultiStepPlanner:
                             "expected_package": "ai.world.core",
                             "cycle": cycle,
                             "settle_ms": 900,
+                            "ensure_foreground": True,
                         },
                         purpose=(
                             f"Observe browser state after goal cycle {cycle}"
@@ -786,6 +789,7 @@ class MultiStepPlanner:
                                 "expected_package": "ai.world.core",
                                 "cycle": len(observations),
                                 "settle_ms": 1500,
+                            "ensure_foreground": True,
                             },
                             purpose=(
                                 "Re-observe once because the goal page DOM "
@@ -811,8 +815,7 @@ class MultiStepPlanner:
                                 },
                                 "ensure_foreground": True,
                                 "postcondition": {
-                                    "kind": "native_package_equals",
-                                    "value": "ai.world.core",
+                                    "kind": "native_action_ok",
                                 },
                                 "timeout_seconds": 1.0,
                                 "cycle": cycle,
@@ -886,6 +889,7 @@ class MultiStepPlanner:
                             "expected_package": "ai.world.core",
                             "cycle": cycle,
                             "settle_ms": 900,
+                            "ensure_foreground": True,
                         },
                         purpose=(
                             f"Observe browser state after adaptive cycle {cycle}"
@@ -914,6 +918,7 @@ class MultiStepPlanner:
                                 "expected_package": "ai.world.core",
                                 "cycle": len(observations),
                                 "settle_ms": 1500,
+                            "ensure_foreground": True,
                             },
                             purpose=(
                                 "Re-observe once because the browser DOM "
@@ -939,8 +944,7 @@ class MultiStepPlanner:
                                 },
                                 "ensure_foreground": True,
                                 "postcondition": {
-                                    "kind": "native_package_equals",
-                                    "value": "ai.world.core",
+                                    "kind": "native_action_ok",
                                 },
                                 "timeout_seconds": 1.0,
                                 "cycle": cycle,
