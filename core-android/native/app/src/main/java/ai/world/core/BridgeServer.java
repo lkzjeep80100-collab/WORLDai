@@ -1,5 +1,6 @@
 package ai.world.core;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -116,9 +117,10 @@ final class BridgeServer {
         if ("status".equals(op)) {
             return ok()
                     .put("ready", true)
-                    .put("version", "0.1.1")
+                    .put("version", "0.1.7")
                     .put("transport", "loopback-accessibility")
-                    .put("persistent", CoreKeepAliveService.isRunning());
+                    .put("persistent", CoreKeepAliveService.isRunning())
+                    .put("actions_enabled", CoreControlState.actionsEnabled(service));
         }
 
         if ("pair".equals(op)) {
@@ -150,7 +152,58 @@ final class BridgeServer {
                         "png_base64",
                         service.captureScreenshotBase64()
                 );
+            case "dom_snapshot":
+                return ok().put(
+                        "elements",
+                        new JSONArray(requireBrowserForeground().domSnapshot())
+                );
+            case "dom_click": {
+                requireActionsEnabled();
+                BrowserActivity browser = requireBrowserForeground();
+                String by = requireSelectorType(request);
+                String selector = requireSelector(request);
+                JSONObject result = new JSONObject(
+                        browser.domClick(by, selector)
+                );
+                require(
+                        result.optBoolean("clicked", false),
+                        "DOM element was not found or click failed"
+                );
+                return ok().put("result", result);
+            }
+            case "dom_fill": {
+                requireActionsEnabled();
+                BrowserActivity browser = requireBrowserForeground();
+                String by = requireSelectorType(request);
+                String selector = requireSelector(request);
+                String value = request.optString("value", "");
+                if (value.length() > 2000) {
+                    throw new IllegalArgumentException("DOM value too long");
+                }
+                JSONObject result = new JSONObject(
+                        browser.domFill(by, selector, value)
+                );
+                require(
+                        result.optBoolean("filled", false),
+                        "DOM element was not found or is not editable"
+                );
+                return ok().put("result", result);
+            }
+            case "click_text": {
+                requireActionsEnabled();
+                requireExpectedPackage(request);
+                String text = request.optString("text", "");
+                if (text.isBlank() || text.length() > 240) {
+                    throw new IllegalArgumentException("invalid exact text");
+                }
+                require(
+                        service.clickExactText(text),
+                        "exact clickable text node was not unique or click failed"
+                );
+                return ok();
+            }
             case "tap":
+                requireActionsEnabled();
                 requireExpectedPackage(request);
                 require(service.tap(
                         request.getInt("x"),
@@ -158,6 +211,7 @@ final class BridgeServer {
                 ), "tap failed");
                 return ok();
             case "swipe":
+                requireActionsEnabled();
                 requireExpectedPackage(request);
                 require(service.swipe(
                         request.getInt("x1"),
@@ -168,6 +222,7 @@ final class BridgeServer {
                 ), "swipe failed");
                 return ok();
             case "text":
+                requireActionsEnabled();
                 requireExpectedPackage(request);
                 require(
                         service.setText(request.getString("value")),
@@ -175,13 +230,16 @@ final class BridgeServer {
                 );
                 return ok();
             case "back":
+                requireActionsEnabled();
                 requireExpectedPackage(request);
                 require(service.back(), "back action failed");
                 return ok();
             case "home":
+                requireActionsEnabled();
                 require(service.home(), "home action failed");
                 return ok();
             case "launch":
+                requireActionsEnabled();
                 String packageName = request.getString("package");
                 if (!packageName.matches("[A-Za-z0-9_.]{1,160}")) {
                     throw new IllegalArgumentException("invalid package");
@@ -191,8 +249,53 @@ final class BridgeServer {
                         "package has no launch activity"
                 );
                 return ok();
+            case "browser":
+                requireActionsEnabled();
+                String browserUrl = request.optString("url", "");
+                if (browserUrl.length() > 2048) {
+                    throw new IllegalArgumentException("browser url too long");
+                }
+                require(
+                        service.launchBrowser(browserUrl.isEmpty() ? null : browserUrl),
+                        "browser launch failed or url is not allowlisted"
+                );
+                return ok();
             default:
                 return error("unsupported_operation", "operation is not allowlisted");
+        }
+    }
+
+    private BrowserActivity requireBrowserForeground() {
+        String current = service.currentPackage();
+        if (!"ai.world.core".equals(current)) {
+            throw new SecurityException(
+                    "CORE Browser is not foreground: " + current
+            );
+        }
+        return BrowserActivity.requireActive();
+    }
+
+    private String requireSelectorType(JSONObject request) {
+        String by = request.optString("by", "");
+        if (!by.equals("text") && !by.equals("id") && !by.equals("css")) {
+            throw new IllegalArgumentException("unsupported DOM selector type");
+        }
+        return by;
+    }
+
+    private String requireSelector(JSONObject request) {
+        String selector = request.optString("selector", "");
+        if (selector.isBlank() || selector.length() > 512) {
+            throw new IllegalArgumentException("invalid DOM selector");
+        }
+        return selector;
+    }
+
+    private void requireActionsEnabled() {
+        if (!CoreControlState.actionsEnabled(service)) {
+            throw new SecurityException(
+                    "CORE actions are paused by the on-device ON/OFF control"
+            );
         }
     }
 
