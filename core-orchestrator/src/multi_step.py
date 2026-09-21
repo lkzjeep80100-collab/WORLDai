@@ -9,9 +9,16 @@ from events import EventType
 from executor import ToolExecutionResult, ToolExecutor, ToolStatus
 from lifecycle import CoreState
 from memory_engine import MemoryEngine
-from planner import MultiStepPlanner, WorkflowPlan
+from permissions import PermissionDecision, PermissionResult, RiskLevel
+from planner import MultiStepPlanner, WorkflowIntent, WorkflowPlan, WorkflowStep
 from runtime import CoreRuntime
 from storage import MemoryStorage
+from workflow_journal import (
+    WorkflowJournal,
+    WorkflowJournalStatus,
+    WorkflowJournalStepStatus,
+    WorkflowJournalStore,
+)
 
 
 class WorkflowStatus(str, Enum):
@@ -53,6 +60,7 @@ class MultiStepLoop:
         executor: ToolExecutor,
         memory_engine: MemoryEngine,
         memory_storage: MemoryStorage,
+        journal_store: WorkflowJournalStore | None = None,
         memory_context_limit: int = 20,
     ) -> None:
         self.runtime = runtime
@@ -60,6 +68,7 @@ class MultiStepLoop:
         self.executor = executor
         self.memory_engine = memory_engine
         self.memory_storage = memory_storage
+        self.journal_store = journal_store
         self.memory_context_limit = memory_context_limit
 
     def can_handle(self, goal: str) -> bool:
@@ -129,6 +138,114 @@ class MultiStepLoop:
         return remember
 
     @staticmethod
+    def _plan_from_journal(journal: WorkflowJournal) -> WorkflowPlan:
+        return WorkflowPlan(
+            intent=WorkflowIntent(journal.intent),
+            steps=tuple(
+                WorkflowStep(
+                    tool_name=step.tool,
+                    arguments=dict(step.arguments),
+                    purpose=step.purpose,
+                )
+                for step in journal.steps
+            ),
+            reason=journal.reason,
+            memory_records_considered=journal.memory_records_considered,
+            parameters=dict(journal.parameters),
+            id=journal.id,
+        )
+
+    @staticmethod
+    def _replayed_result(
+        journal: WorkflowJournal,
+        step,
+    ) -> WorkflowStepResult:
+        try:
+            risk = RiskLevel(step.permission_risk or 0)
+        except ValueError:
+            risk = RiskLevel.OBSERVATION
+        permission = PermissionResult(
+            request_id=f"workflow-journal:{journal.id}:{step.index}",
+            decision=PermissionDecision.ALLOW,
+            reason="Replayed from durable verified workflow journal",
+            permission_basis=step.permission_basis,
+            risk=risk,
+        )
+        result = ToolExecutionResult(
+            tool=step.tool,
+            status=ToolStatus.COMPLETED,
+            permission=permission,
+            output=step.output,
+            verification=step.verification or "journal-verified",
+            memory_record_id=step.memory_record_id,
+        )
+        return WorkflowStepResult(
+            index=step.index,
+            purpose=step.purpose,
+            tool_result=result,
+        )
+
+    def _completed_from_journal(
+        self,
+        journal: WorkflowJournal,
+    ) -> list[WorkflowStepResult]:
+        return [
+            self._replayed_result(journal, step)
+            for step in journal.steps
+            if step.status == WorkflowJournalStepStatus.COMPLETED
+        ]
+
+    def _sync_journal_continuation(
+        self,
+        plan: WorkflowPlan,
+        journal: WorkflowJournal,
+        completed: list[WorkflowStepResult],
+    ) -> tuple[WorkflowPlan, WorkflowJournal]:
+        if self.journal_store is None:
+            return plan, journal
+        additions = self.planner.continue_plan(
+            plan,
+            (
+                {
+                    "tool": item.tool_result.tool,
+                    "output": item.tool_result.output,
+                }
+                for item in completed
+                if item.tool_result.status == ToolStatus.COMPLETED
+            ),
+        )
+        existing = {
+            (
+                item.tool,
+                json.dumps(
+                    item.arguments,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                ),
+            )
+            for item in journal.steps
+        }
+        for addition in additions:
+            key = (
+                addition.tool_name,
+                json.dumps(
+                    addition.arguments,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                ),
+            )
+            if key in existing:
+                continue
+            journal = self.journal_store.append_step(
+                journal,
+                tool=addition.tool_name,
+                arguments=dict(addition.arguments),
+                purpose=addition.purpose,
+            )
+            existing.add(key)
+        return self._plan_from_journal(journal), journal
+
+    @staticmethod
     def _section(markdown: str, heading: str) -> list[str]:
         lines = markdown.splitlines()
         inside = False
@@ -155,6 +272,51 @@ class MultiStepLoop:
             for item in step_results
             if item.tool_result.status == ToolStatus.COMPLETED
         }
+
+        if plan.intent.value == "VERIFY_CORE_BROWSER_INTERACTION":
+            observations = [
+                item.tool_result.output
+                for item in step_results
+                if item.tool_result.tool == "interaction.observe"
+                and item.tool_result.status == ToolStatus.COMPLETED
+                and isinstance(item.tool_result.output, dict)
+            ]
+            action = next(
+                (
+                    item.tool_result.output
+                    for item in step_results
+                    if item.tool_result.tool == "interaction.perform"
+                    and item.tool_result.status == ToolStatus.COMPLETED
+                    and isinstance(item.tool_result.output, dict)
+                ),
+                {},
+            )
+            package = plan.parameters.get("expected_package")
+            action_verified = bool(
+                isinstance(action, dict)
+                and action.get("postcondition_met") is True
+                and (
+                    (action.get("action_result") or {}).get("package_after")
+                    if isinstance(action.get("action_result"), dict)
+                    else None
+                )
+                == package
+            )
+            return {
+                "expected_package": package,
+                "pre_observed": len(observations) >= 1,
+                "post_observed": len(observations) >= 2,
+                "action_verified": action_verified,
+                "completed_steps": len(step_results),
+                "conclusion": (
+                    "Durable CORE Browser interaction mission completed with "
+                    "native atomic foreground verification."
+                    if action_verified and len(observations) >= 2
+                    else
+                    "Durable CORE Browser interaction mission did not complete "
+                    "all verified stages."
+                ),
+            }
 
         if plan.intent.value == "INSPECT_ANDROID_SCREEN":
             foreground = outputs.get("android.foreground.package") or {}
@@ -294,9 +456,36 @@ class MultiStepLoop:
         *,
         actor: str = "CORE",
         source: str = "user",
+        workflow_id: str | None = None,
     ) -> WorkflowResult:
         if not isinstance(goal, str) or not goal.strip():
             raise ValueError("goal must be a non-empty string")
+
+        journal = None
+        plan = None
+        completed: list[WorkflowStepResult] = []
+
+        if (
+            self.journal_store is not None
+            and workflow_id is not None
+            and self.journal_store.exists(workflow_id)
+        ):
+            journal = self.journal_store.load(workflow_id)
+            if journal.goal != goal or journal.actor != actor:
+                raise ValueError(
+                    "persisted workflow identity does not match goal/actor"
+                )
+            plan = self._plan_from_journal(journal)
+            completed = self._completed_from_journal(journal)
+            if journal.status == WorkflowJournalStatus.COMPLETED:
+                return WorkflowResult(
+                    status=WorkflowStatus.COMPLETED,
+                    goal=goal,
+                    plan=plan,
+                    steps=tuple(completed),
+                    summary=journal.summary,
+                    memory_record_id=journal.memory_record_id,
+                )
 
         if not self.runtime.running:
             self.runtime.start()
@@ -313,8 +502,12 @@ class MultiStepLoop:
         )
         self.runtime.transition(CoreState.THINK)
 
-        context = self._context()
-        plan = self.planner.plan(goal, memory_context=context)
+        if plan is None:
+            context = self._context()
+            plan = self.planner.plan(goal, memory_context=context)
+            if workflow_id is not None:
+                plan = replace(plan, id=workflow_id)
+
         self.runtime.emit(
             EventType.ROUTE_SELECTED,
             payload={
@@ -323,6 +516,7 @@ class MultiStepLoop:
                 "workflow": True,
                 "steps": [step.tool_name for step in plan.steps],
                 "memory_records_considered": plan.memory_records_considered,
+                "resumed": journal is not None,
             },
             source="core-router",
         )
@@ -335,13 +529,68 @@ class MultiStepLoop:
                 plan=plan,
             )
 
-        completed: list[WorkflowStepResult] = []
+        if self.journal_store is not None and journal is None:
+            journal = self.journal_store.create(
+                workflow_id=plan.id,
+                goal=goal,
+                actor=actor,
+                source=source,
+                plan=plan,
+            )
+
+        if journal is not None:
+            for stored in journal.steps:
+                if stored.status not in {
+                    WorkflowJournalStepStatus.RUNNING,
+                    WorkflowJournalStepStatus.FAILED,
+                }:
+                    continue
+                definition = self.executor.registry.get(stored.tool)
+                if definition.risk == RiskLevel.OBSERVATION:
+                    journal = self.journal_store.update_step(
+                        journal,
+                        stored.index,
+                        status=WorkflowJournalStepStatus.PENDING,
+                        error=None,
+                    )
+                    journal = self.journal_store.save(
+                        replace(
+                            journal,
+                            status=WorkflowJournalStatus.ACTIVE,
+                        )
+                    )
+                    continue
+                journal = self.journal_store.finalize(
+                    journal,
+                    status=WorkflowJournalStatus.FAILED,
+                )
+                self.runtime.transition(CoreState.LISTEN)
+                return WorkflowResult(
+                    status=WorkflowStatus.FAILED,
+                    goal=goal,
+                    plan=self._plan_from_journal(journal),
+                    steps=tuple(self._completed_from_journal(journal)),
+                )
+
+            completed = self._completed_from_journal(journal)
+            plan, journal = self._sync_journal_continuation(
+                self._plan_from_journal(journal),
+                journal,
+                completed,
+            )
+
         pending = list(plan.steps)
         cursor = 0
 
         while cursor < len(pending):
             index = cursor + 1
             step = pending[cursor]
+
+            if journal is not None:
+                stored = journal.steps[index - 1]
+                if stored.status == WorkflowJournalStepStatus.COMPLETED:
+                    cursor += 1
+                    continue
 
             if self.runtime.lifecycle.state == CoreState.LISTEN:
                 self.runtime.transition(CoreState.THINK)
@@ -351,6 +600,16 @@ class MultiStepLoop:
                     f"current={self.runtime.lifecycle.state.value}"
                 )
             self.runtime.transition(CoreState.PLAN)
+
+            if journal is not None:
+                stored = journal.steps[index - 1]
+                journal = self.journal_store.update_step(
+                    journal,
+                    index,
+                    status=WorkflowJournalStepStatus.RUNNING,
+                    attempts=stored.attempts + 1,
+                    error=None,
+                )
 
             result = self.executor.execute(
                 step.tool_name,
@@ -363,77 +622,161 @@ class MultiStepLoop:
                     actor,
                 ),
             )
-            completed.append(
-                WorkflowStepResult(
-                    index=index,
-                    purpose=step.purpose,
-                    tool_result=result,
-                )
+            current_result = WorkflowStepResult(
+                index=index,
+                purpose=step.purpose,
+                tool_result=result,
             )
 
-            effective_plan = replace(plan, steps=tuple(pending))
+            if journal is not None:
+                common = {
+                    "permission_decision": result.permission.decision.value,
+                    "permission_basis": result.permission.permission_basis,
+                    "permission_risk": int(result.permission.risk),
+                    "verification": result.verification,
+                    "memory_record_id": result.memory_record_id,
+                    "error": result.error,
+                }
+                if result.status == ToolStatus.PERMISSION_REQUIRED:
+                    journal = self.journal_store.update_step(
+                        journal,
+                        index,
+                        status=WorkflowJournalStepStatus.WAITING_PERMISSION,
+                        **common,
+                    )
+                    journal = self.journal_store.save(
+                        replace(
+                            journal,
+                            status=WorkflowJournalStatus.WAITING_PERMISSION,
+                        )
+                    )
+                elif result.status == ToolStatus.COMPLETED:
+                    journal = self.journal_store.update_step(
+                        journal,
+                        index,
+                        status=WorkflowJournalStepStatus.COMPLETED,
+                        output=self._json_safe(result.output),
+                        **common,
+                    )
+                    journal = self.journal_store.save(
+                        replace(
+                            journal,
+                            status=WorkflowJournalStatus.ACTIVE,
+                        )
+                    )
+                else:
+                    journal = self.journal_store.update_step(
+                        journal,
+                        index,
+                        status=WorkflowJournalStepStatus.FAILED,
+                        output=self._json_safe(result.output),
+                        **common,
+                    )
+                    journal = self.journal_store.finalize(
+                        journal,
+                        status=WorkflowJournalStatus.FAILED,
+                    )
+
             if result.status == ToolStatus.PERMISSION_REQUIRED:
+                if self.runtime.lifecycle.state == CoreState.ASK:
+                    self.runtime.transition(CoreState.LISTEN)
+                if journal is not None:
+                    effective_plan = self._plan_from_journal(journal)
+                    completed = self._completed_from_journal(journal)
+                    steps = completed + [current_result]
+                else:
+                    effective_plan = replace(plan, steps=tuple(pending))
+                    completed.append(current_result)
+                    steps = completed
                 return WorkflowResult(
                     status=WorkflowStatus.PERMISSION_REQUIRED,
                     goal=goal,
                     plan=effective_plan,
-                    steps=tuple(completed),
+                    steps=tuple(steps),
                 )
+
             if result.status != ToolStatus.COMPLETED:
+                if self.runtime.lifecycle.state != CoreState.LISTEN:
+                    if self.runtime.lifecycle.can_transition(CoreState.LISTEN):
+                        self.runtime.transition(CoreState.LISTEN)
+                if journal is not None:
+                    effective_plan = self._plan_from_journal(journal)
+                    completed = self._completed_from_journal(journal)
+                    steps = completed + [current_result]
+                else:
+                    effective_plan = replace(plan, steps=tuple(pending))
+                    completed.append(current_result)
+                    steps = completed
                 return WorkflowResult(
                     status=WorkflowStatus.FAILED,
                     goal=goal,
                     plan=effective_plan,
-                    steps=tuple(completed),
+                    steps=tuple(steps),
                 )
 
-            additions = self.planner.continue_plan(
-                plan,
-                (
-                    {
-                        "tool": item.tool_result.tool,
-                        "output": item.tool_result.output,
-                    }
-                    for item in completed
-                    if item.tool_result.status == ToolStatus.COMPLETED
-                ),
-            )
-            existing = {
-                (
-                    item.tool_name,
-                    json.dumps(
-                        item.arguments,
-                        ensure_ascii=False,
-                        sort_keys=True,
+            if journal is not None:
+                completed = self._completed_from_journal(journal)
+                plan, journal = self._sync_journal_continuation(
+                    self._plan_from_journal(journal),
+                    journal,
+                    completed,
+                )
+                pending = list(plan.steps)
+            else:
+                completed.append(current_result)
+                additions = self.planner.continue_plan(
+                    plan,
+                    (
+                        {
+                            "tool": item.tool_result.tool,
+                            "output": item.tool_result.output,
+                        }
+                        for item in completed
+                        if item.tool_result.status == ToolStatus.COMPLETED
                     ),
                 )
-                for item in pending
-            }
-            for addition in additions:
-                key = (
-                    addition.tool_name,
-                    json.dumps(
-                        addition.arguments,
-                        ensure_ascii=False,
-                        sort_keys=True,
-                    ),
-                )
-                if key not in existing:
-                    pending.append(addition)
-                    existing.add(key)
+                existing = {
+                    (
+                        item.tool_name,
+                        json.dumps(
+                            item.arguments,
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                    )
+                    for item in pending
+                }
+                for addition in additions:
+                    key = (
+                        addition.tool_name,
+                        json.dumps(
+                            addition.arguments,
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                    )
+                    if key not in existing:
+                        pending.append(addition)
+                        existing.add(key)
 
             cursor += 1
 
-        effective_plan = replace(plan, steps=tuple(pending))
+        effective_plan = (
+            self._plan_from_journal(journal)
+            if journal is not None
+            else replace(plan, steps=tuple(pending))
+        )
+        if journal is not None:
+            completed = self._completed_from_journal(journal)
         summary = self._synthesize(effective_plan, completed)
         final = self.memory_engine.create_record(
             domain="RESULTS",
             layer="operational",
-            title=f"workflow:{plan.intent.value}:completed",
+            title=f"workflow:{effective_plan.intent.value}:completed",
             value={
                 "goal": goal,
                 "actor": actor,
-                "workflow_id": plan.id,
+                "workflow_id": effective_plan.id,
                 "summary": self._json_safe(summary),
                 "steps": [
                     {
@@ -451,11 +794,20 @@ class MultiStepLoop:
             tags=("core-workflow", "workflow-summary"),
         )
         self.memory_storage.save(final)
+
+        if journal is not None:
+            journal = self.journal_store.finalize(
+                journal,
+                status=WorkflowJournalStatus.COMPLETED,
+                summary=summary,
+                memory_record_id=final.id,
+            )
+
         self.runtime.emit(
             EventType.MEMORY_RECORDED,
             payload={
                 "record_id": final.id,
-                "workflow_id": plan.id,
+                "workflow_id": effective_plan.id,
                 "domain": final.domain,
             },
             source="core-orchestrator",
@@ -463,7 +815,7 @@ class MultiStepLoop:
         self.runtime.emit(
             EventType.CYCLE_COMPLETED,
             payload={
-                "route_id": plan.id,
+                "route_id": effective_plan.id,
                 "workflow": True,
                 "steps": len(completed),
                 "memory_record_id": final.id,

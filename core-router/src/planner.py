@@ -14,6 +14,7 @@ class WorkflowIntent(str, Enum):
     INSPECT_ANDROID_SCREEN = "INSPECT_ANDROID_SCREEN"
     INTERACT_ANDROID_SCREEN = "INTERACT_ANDROID_SCREEN"
     TEST_ANDROID_SCREEN_INTERACTION = "TEST_ANDROID_SCREEN_INTERACTION"
+    VERIFY_CORE_BROWSER_INTERACTION = "VERIFY_CORE_BROWSER_INTERACTION"
     UNSUPPORTED = "UNSUPPORTED"
 
 
@@ -95,6 +96,12 @@ class MultiStepPlanner:
         "test screen interaction",
     )
 
+    CORE_BROWSER_MISSION_PATTERNS = (
+        "test mission interaction core browser",
+        "teste mission interaction core browser",
+        "verify core browser interaction mission",
+    )
+
     def __init__(self, registry: ToolRegistry) -> None:
         self.registry = registry
 
@@ -143,6 +150,12 @@ class MultiStepPlanner:
             pattern in normalized for pattern in self.GAP_PATTERNS
         ):
             return WorkflowIntent.ANALYZE_PROJECT_GAPS
+
+        if any(
+            pattern in normalized
+            for pattern in self.CORE_BROWSER_MISSION_PATTERNS
+        ):
+            return WorkflowIntent.VERIFY_CORE_BROWSER_INTERACTION
 
         if any(
             pattern in normalized
@@ -218,6 +231,83 @@ class MultiStepPlanner:
                     "project-gap conclusion"
                 ),
                 memory_records_considered=memory_count,
+            )
+
+        if intent == WorkflowIntent.VERIFY_CORE_BROWSER_INTERACTION:
+            required = (
+                "interaction.open",
+                "interaction.observe",
+                "interaction.perform",
+            )
+            if not self._require_tools(required):
+                return WorkflowPlan(
+                    intent=WorkflowIntent.UNSUPPORTED,
+                    reason="Required verified interaction tools are unavailable",
+                    memory_records_considered=memory_count,
+                )
+            package = "ai.world.core"
+            return WorkflowPlan(
+                intent=intent,
+                steps=(
+                    WorkflowStep(
+                        tool_name="interaction.open",
+                        arguments={
+                            "kind": "browser",
+                            "expected_package": package,
+                        },
+                        purpose="Bring the bounded CORE Browser to foreground",
+                    ),
+                    WorkflowStep(
+                        tool_name="interaction.observe",
+                        arguments={
+                            "channel": "browser",
+                            "expected_package": package,
+                        },
+                        purpose="Capture the pre-action CORE Browser DOM state",
+                    ),
+                    WorkflowStep(
+                        tool_name="interaction.perform",
+                        arguments={
+                            "channel": "android",
+                            "expected_package": package,
+                            "action": {
+                                "kind": "swipe",
+                                "x1": 500,
+                                "y1": 1200,
+                                "x2": 500,
+                                "y2": 1150,
+                                "duration_ms": 150,
+                            },
+                            "ensure_foreground": True,
+                            "postcondition": {
+                                "kind": "native_package_equals",
+                                "value": package,
+                            },
+                            "timeout_seconds": 1.0,
+                        },
+                        purpose=(
+                            "Perform one reversible micro-swipe and verify "
+                            "foreground atomically in the native bridge"
+                        ),
+                    ),
+                    WorkflowStep(
+                        tool_name="interaction.observe",
+                        arguments={
+                            "channel": "browser",
+                            "expected_package": package,
+                        },
+                        purpose="Capture the post-action CORE Browser DOM state",
+                    ),
+                ),
+                reason=(
+                    "v0.15 durable interaction mission: open, observe, "
+                    "perform one bounded action, then observe again"
+                ),
+                memory_records_considered=memory_count,
+                parameters={
+                    "expected_package": package,
+                    "durable_interaction_mission": True,
+                },
             )
 
         if intent == WorkflowIntent.TEST_ANDROID_SCREEN_INTERACTION:

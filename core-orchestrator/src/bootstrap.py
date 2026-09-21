@@ -17,6 +17,8 @@ from local_tools import build_default_registry
 from terminal_tools import register_terminal_tools
 from memory_engine import MemoryEngine
 from multi_step import MultiStepLoop
+from workflow_journal import WorkflowJournalStore
+from workflow_tools import register_workflow_tools
 from permissions import PermissionEngine
 from planner import MultiStepPlanner
 from router import BrainRouter
@@ -35,6 +37,7 @@ class CoreComponents:
     memory_storage: SQLiteMemoryStorage
     loop: CoreLoop
     workflow: MultiStepLoop
+    workflow_journal_store: WorkflowJournalStore
     android: AndroidUIController
 
     def close(self) -> None:
@@ -87,12 +90,17 @@ def build_components(project_root: str | Path) -> CoreComponents:
         memory_engine=memory_engine,
         memory_storage=storage,
     )
+    workflow_journal_store = WorkflowJournalStore(
+        root / "core-orchestrator" / "state" / "workflows"
+    )
+    register_workflow_tools(registry, workflow_journal_store)
     workflow = MultiStepLoop(
         runtime=runtime,
         planner=MultiStepPlanner(registry),
         executor=executor,
         memory_engine=memory_engine,
         memory_storage=storage,
+        journal_store=workflow_journal_store,
     )
 
     return CoreComponents(
@@ -105,5 +113,6 @@ def build_components(project_root: str | Path) -> CoreComponents:
         memory_storage=storage,
         loop=loop,
         workflow=workflow,
+        workflow_journal_store=workflow_journal_store,
         android=android,
     )
