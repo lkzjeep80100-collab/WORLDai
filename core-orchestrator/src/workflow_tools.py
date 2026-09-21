@@ -39,7 +39,6 @@ def register_workflow_tools(registry: ToolRegistry, journal_store) -> None:
         affected_systems=("CORE", "workflow-journal"),
         handler=workflow_list,
         verifier=verify_list,
-        parallel_safe=True,
     ))
 
     def workflow_inspect(args: dict[str, Any]) -> dict[str, Any]:
