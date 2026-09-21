@@ -177,12 +177,12 @@ class NativeAccessibilityClient:
         duration_ms: int = 300,
         *,
         expected_package: str | None = None,
-    ) -> None:
+    ) -> dict[str, Any]:
         if expected_package is None:
             expected_package = self.current_package()
         if not expected_package:
             raise NativeBridgeError("expected foreground package is unavailable")
-        self._request(
+        return self._request(
             "swipe",
             expected_package=self._package(expected_package),
             x1=int(x1),
@@ -224,6 +224,70 @@ class NativeAccessibilityClient:
 
     def launch_package(self, package: str) -> None:
         self._request("launch", package=self._package(package))
+
+    def launch_browser(self, url: str | None = None) -> None:
+        fields: dict[str, Any] = {}
+        if url is not None:
+            if not isinstance(url, str) or not url or len(url) > 2048:
+                raise ValueError("browser url must be a non-empty string up to 2048 chars")
+            fields["url"] = url
+        self._request("browser", **fields)
+
+    @staticmethod
+    def _dom_selector(by: str, selector: str) -> tuple[str, str]:
+        if by not in {"text", "id", "css"}:
+            raise ValueError("DOM selector type must be text, id or css")
+        if not isinstance(selector, str) or not selector.strip() or len(selector) > 512:
+            raise ValueError("DOM selector must be 1..512 characters")
+        return by, selector
+
+    def dom_snapshot(self) -> list[dict[str, Any]]:
+        response = self._request("dom_snapshot")
+        elements = response.get("elements")
+        if not isinstance(elements, list):
+            raise NativeBridgeError("invalid DOM snapshot response")
+        return [item for item in elements if isinstance(item, dict)]
+
+    def dom_click(self, by: str, selector: str) -> dict[str, Any]:
+        by, selector = self._dom_selector(by, selector)
+        response = self._request("dom_click", by=by, selector=selector)
+        result = response.get("result")
+        if not isinstance(result, dict):
+            raise NativeBridgeError("invalid DOM click response")
+        return result
+
+    def dom_fill(self, by: str, selector: str, value: str) -> dict[str, Any]:
+        by, selector = self._dom_selector(by, selector)
+        if not isinstance(value, str) or len(value) > 2000:
+            raise ValueError("DOM value must be a string up to 2000 characters")
+        response = self._request(
+            "dom_fill",
+            by=by,
+            selector=selector,
+            value=value,
+        )
+        result = response.get("result")
+        if not isinstance(result, dict):
+            raise NativeBridgeError("invalid DOM fill response")
+        return result
+
+    def click_exact_text(
+        self,
+        text: str,
+        *,
+        expected_package: str | None = None,
+    ) -> None:
+        if not isinstance(text, str) or not text.strip() or len(text) > 240:
+            raise ValueError("text must be a non-empty string up to 240 characters")
+        if expected_package is None:
+            expected_package = self.current_package()
+        if not expected_package:
+            raise NativeBridgeError("expected foreground package is unavailable")
+        self._request(
+            "click_text",
+            expected_package=self._package(expected_package),
+            text=text,
+        )
 
     def open_settings(self) -> None:
         self.launch_package("com.android.settings")
