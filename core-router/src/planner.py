@@ -15,6 +15,7 @@ class WorkflowIntent(str, Enum):
     INTERACT_ANDROID_SCREEN = "INTERACT_ANDROID_SCREEN"
     TEST_ANDROID_SCREEN_INTERACTION = "TEST_ANDROID_SCREEN_INTERACTION"
     VERIFY_CORE_BROWSER_INTERACTION = "VERIFY_CORE_BROWSER_INTERACTION"
+    ADAPTIVE_CORE_BROWSER_NAVIGATION = "ADAPTIVE_CORE_BROWSER_NAVIGATION"
     UNSUPPORTED = "UNSUPPORTED"
 
 
@@ -102,6 +103,53 @@ class MultiStepPlanner:
         "verify core browser interaction mission",
     )
 
+    CORE_BROWSER_ADAPTIVE_PATTERNS = (
+        "test mission adaptive core browser",
+        "teste mission adaptive core browser",
+        "mission adaptive core browser",
+        "adaptive core browser mission",
+    )
+
+    SAFE_BROWSER_LABELS = (
+        "continuer",
+        "continue",
+        "suivant",
+        "next",
+        "plus tard",
+        "not now",
+        "fermer",
+        "close",
+    )
+
+    BLOCKED_BROWSER_TOKENS = (
+        "payer",
+        "payment",
+        "pay",
+        "acheter",
+        "buy",
+        "commander",
+        "order",
+        "reclamer",
+        "claim",
+        "retirer",
+        "withdraw",
+        "vendre",
+        "sell",
+        "envoyer",
+        "send",
+        "publier",
+        "publish",
+        "supprimer",
+        "delete",
+        "connexion",
+        "login",
+        "sign in",
+        "autoriser",
+        "allow",
+        "accepter",
+        "accept",
+    )
+
     def __init__(self, registry: ToolRegistry) -> None:
         self.registry = registry
 
@@ -112,6 +160,50 @@ class MultiStepPlanner:
         except ToolNotFound:
             return False
         return True
+
+    @classmethod
+    def _safe_browser_candidate(
+        cls,
+        observation: dict[str, Any],
+    ) -> str | None:
+        raw = observation.get("raw")
+        if not isinstance(raw, list):
+            return None
+
+        matches: dict[str, list[str]] = {
+            label: [] for label in cls.SAFE_BROWSER_LABELS
+        }
+        for element in raw:
+            if not isinstance(element, dict):
+                continue
+            if element.get("disabled") is True:
+                continue
+            tag = str(element.get("tag") or "").lower()
+            role = str(element.get("role") or "").lower()
+            if tag not in {"button", "a", "input"} and role != "button":
+                continue
+            labels = (
+                element.get("text"),
+                element.get("aria_label"),
+            )
+            for value in labels:
+                if not isinstance(value, str) or not value.strip():
+                    continue
+                normalized = _normalize(value)
+                if any(
+                    token in normalized
+                    for token in cls.BLOCKED_BROWSER_TOKENS
+                ):
+                    continue
+                for safe in cls.SAFE_BROWSER_LABELS:
+                    if normalized == _normalize(safe):
+                        matches[safe].append(value.strip())
+
+        for safe in cls.SAFE_BROWSER_LABELS:
+            values = matches[safe]
+            if len(values) == 1:
+                return values[0]
+        return None
 
     @classmethod
     def _tap_target(cls, message: str) -> str | None:
@@ -150,6 +242,12 @@ class MultiStepPlanner:
             pattern in normalized for pattern in self.GAP_PATTERNS
         ):
             return WorkflowIntent.ANALYZE_PROJECT_GAPS
+
+        if any(
+            pattern in normalized
+            for pattern in self.CORE_BROWSER_ADAPTIVE_PATTERNS
+        ):
+            return WorkflowIntent.ADAPTIVE_CORE_BROWSER_NAVIGATION
 
         if any(
             pattern in normalized
@@ -231,6 +329,54 @@ class MultiStepPlanner:
                     "project-gap conclusion"
                 ),
                 memory_records_considered=memory_count,
+            )
+
+        if intent == WorkflowIntent.ADAPTIVE_CORE_BROWSER_NAVIGATION:
+            required = (
+                "interaction.open",
+                "interaction.observe",
+                "interaction.perform",
+            )
+            if not self._require_tools(required):
+                return WorkflowPlan(
+                    intent=WorkflowIntent.UNSUPPORTED,
+                    reason="Required adaptive interaction tools are unavailable",
+                    memory_records_considered=memory_count,
+                )
+            package = "ai.world.core"
+            return WorkflowPlan(
+                intent=intent,
+                steps=(
+                    WorkflowStep(
+                        tool_name="interaction.open",
+                        arguments={
+                            "kind": "browser",
+                            "expected_package": package,
+                        },
+                        purpose="Bring CORE Browser to foreground",
+                    ),
+                    WorkflowStep(
+                        tool_name="interaction.observe",
+                        arguments={
+                            "channel": "browser",
+                            "expected_package": package,
+                            "cycle": 0,
+                            "settle_ms": 1200,
+                        },
+                        purpose="Observe the first adaptive browser state",
+                    ),
+                ),
+                reason=(
+                    "v0.16 bounded adaptive browser navigation with exact "
+                    "safe-label selection and durable verification"
+                ),
+                memory_records_considered=memory_count,
+                parameters={
+                    "expected_package": package,
+                    "max_cycles": 3,
+                    "safe_labels": list(self.SAFE_BROWSER_LABELS),
+                    "adaptive_interaction_mission": True,
+                },
             )
 
         if intent == WorkflowIntent.VERIFY_CORE_BROWSER_INTERACTION:
@@ -437,6 +583,99 @@ class MultiStepPlanner:
         caller-provided risk or permission scope.
         """
         items = list(completed)
+
+        if plan.intent == WorkflowIntent.ADAPTIVE_CORE_BROWSER_NAVIGATION:
+            observations = [
+                item.get("output")
+                for item in items
+                if item.get("tool") == "interaction.observe"
+                and isinstance(item.get("output"), dict)
+            ]
+            actions = [
+                item.get("output")
+                for item in items
+                if item.get("tool") == "interaction.perform"
+                and isinstance(item.get("output"), dict)
+            ]
+            max_cycles = int(plan.parameters.get("max_cycles", 3))
+            if not observations:
+                return ()
+            if len(actions) >= max_cycles:
+                return ()
+
+            if len(observations) <= len(actions):
+                cycle = len(actions)
+                return (
+                    WorkflowStep(
+                        tool_name="interaction.observe",
+                        arguments={
+                            "channel": "browser",
+                            "expected_package": "ai.world.core",
+                            "cycle": cycle,
+                            "settle_ms": 900,
+                        },
+                        purpose=(
+                            f"Observe browser state after adaptive cycle {cycle}"
+                        ),
+                    ),
+                )
+
+            latest = observations[-1]
+            if (
+                len(observations) >= 2
+                and actions
+                and observations[-1].get("signature")
+                == observations[-2].get("signature")
+            ):
+                return ()
+
+            candidate = self._safe_browser_candidate(latest)
+            raw = latest.get("raw")
+            if candidate is None:
+                if isinstance(raw, list) and not raw and len(observations) < 2:
+                    return (
+                        WorkflowStep(
+                            tool_name="interaction.observe",
+                            arguments={
+                                "channel": "browser",
+                                "expected_package": "ai.world.core",
+                                "cycle": len(observations),
+                                "settle_ms": 1500,
+                            },
+                            purpose=(
+                                "Re-observe once because the browser DOM "
+                                "was still empty"
+                            ),
+                        ),
+                    )
+                return ()
+
+            cycle = len(actions) + 1
+            return (
+                WorkflowStep(
+                    tool_name="interaction.perform",
+                    arguments={
+                        "channel": "browser",
+                        "expected_package": "ai.world.core",
+                        "action": {
+                            "kind": "dom_click",
+                            "by": "text",
+                            "selector": candidate,
+                        },
+                        "ensure_foreground": True,
+                        "postcondition": {
+                            "kind": "native_package_equals",
+                            "value": "ai.world.core",
+                        },
+                        "timeout_seconds": 1.0,
+                        "cycle": cycle,
+                    },
+                    purpose=(
+                        f"Adaptive cycle {cycle}: click the unique "
+                        f"allowlisted navigation control {candidate!r}"
+                    ),
+                ),
+            )
 
         foreground = next(
             (
