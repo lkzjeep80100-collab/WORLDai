@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Iterable
+import re
 import unicodedata
 import uuid
 
@@ -22,6 +23,9 @@ class RouteIntent(str, Enum):
     GIT_PUSH_MAIN = "GIT_PUSH_MAIN"
     RUNTIME_RELOAD = "RUNTIME_RELOAD"
     OPEN_ANDROID_SETTINGS = "OPEN_ANDROID_SETTINGS"
+    INTERACTION_OBSERVE = "INTERACTION_OBSERVE"
+    INTERACTION_OPEN = "INTERACTION_OPEN"
+    INTERACTION_PERFORM = "INTERACTION_PERFORM"
     UNSUPPORTED = "UNSUPPORTED"
 
 
@@ -114,6 +118,205 @@ class BrainRouter:
 
         normalized = _normalize(message)
         memory_count = sum(1 for _ in memory_context)
+
+        if (
+            normalized in {
+                "ouvre interaction core browser",
+                "open interaction core browser",
+            }
+            and self._tool_available("interaction.open")
+        ):
+            return RoutePlan(
+                intent=RouteIntent.INTERACTION_OPEN,
+                tool_name="interaction.open",
+                arguments={
+                    "kind": "browser",
+                    "expected_package": "ai.world.core",
+                },
+                reason="Explicit verified CORE Browser activity switch",
+                memory_records_considered=memory_count,
+            )
+
+        if (
+            normalized in {
+                "observe interaction core browser",
+                "inspecte interaction core browser",
+                "etat interaction core browser",
+            }
+            and self._tool_available("interaction.observe")
+        ):
+            return RoutePlan(
+                intent=RouteIntent.INTERACTION_OBSERVE,
+                tool_name="interaction.observe",
+                arguments={
+                    "channel": "browser",
+                    "expected_package": "ai.world.core",
+                },
+                reason="Explicit verified CORE Browser DOM observation",
+                memory_records_considered=memory_count,
+            )
+
+        interaction_android_observe = re.fullmatch(
+            r"(?:observe|inspecte|etat) interaction android "
+            r"([a-z0-9_.]+)",
+            normalized,
+        )
+        if (
+            interaction_android_observe
+            and self._tool_available("interaction.observe")
+        ):
+            return RoutePlan(
+                intent=RouteIntent.INTERACTION_OBSERVE,
+                tool_name="interaction.observe",
+                arguments={
+                    "channel": "android",
+                    "expected_package": interaction_android_observe.group(1),
+                },
+                reason="Explicit verified Android package observation",
+                memory_records_considered=memory_count,
+            )
+
+        interaction_open = re.fullmatch(
+            r"ouvre interaction package ([a-z0-9_.]+)",
+            normalized,
+        )
+        if interaction_open and self._tool_available("interaction.open"):
+            return RoutePlan(
+                intent=RouteIntent.INTERACTION_OPEN,
+                tool_name="interaction.open",
+                arguments={
+                    "kind": "package",
+                    "target_package": interaction_open.group(1),
+                },
+                reason="Explicit verified Android package switch",
+                memory_records_considered=memory_count,
+            )
+
+        interaction_tap_text = re.fullmatch(
+            r"interaction android ([a-z0-9_.]+) clique texte "
+            r"(.+?) puis attend texte (.+)",
+            normalized,
+        )
+        if (
+            interaction_tap_text
+            and self._tool_available("interaction.perform")
+        ):
+            return RoutePlan(
+                intent=RouteIntent.INTERACTION_PERFORM,
+                tool_name="interaction.perform",
+                arguments={
+                    "channel": "android",
+                    "expected_package": interaction_tap_text.group(1),
+                    "precondition": {
+                        "kind": "text_present",
+                        "value": interaction_tap_text.group(2),
+                        "exact": False,
+                    },
+                    "action": {
+                        "kind": "tap_text",
+                        "text": interaction_tap_text.group(2),
+                        "exact": False,
+                    },
+                    "postcondition": {
+                        "kind": "text_present",
+                        "value": interaction_tap_text.group(3),
+                        "exact": False,
+                    },
+                    "recovery": "back_once",
+                },
+                reason=(
+                    "Explicit Android text action with verified "
+                    "precondition/postcondition"
+                ),
+                memory_records_considered=memory_count,
+            )
+
+        interaction_browser_click = re.fullmatch(
+            r"interaction browser clique id ([^ ]+) "
+            r"puis attend texte (.+)",
+            normalized,
+        )
+        if (
+            interaction_browser_click
+            and self._tool_available("interaction.perform")
+        ):
+            return RoutePlan(
+                intent=RouteIntent.INTERACTION_PERFORM,
+                tool_name="interaction.perform",
+                arguments={
+                    "channel": "browser",
+                    "expected_package": "ai.world.core",
+                    "action": {
+                        "kind": "dom_click",
+                        "by": "id",
+                        "selector": interaction_browser_click.group(1),
+                    },
+                    "postcondition": {
+                        "kind": "text_present",
+                        "value": interaction_browser_click.group(2),
+                        "exact": False,
+                    },
+                    "recovery": "back_once",
+                },
+                reason=(
+                    "Explicit CORE Browser DOM click with verified "
+                    "postcondition"
+                ),
+                memory_records_considered=memory_count,
+            )
+
+        if (
+            normalized == "interaction browser retour puis attend changement"
+            and self._tool_available("interaction.perform")
+        ):
+            return RoutePlan(
+                intent=RouteIntent.INTERACTION_PERFORM,
+                tool_name="interaction.perform",
+                arguments={
+                    "channel": "browser",
+                    "expected_package": "ai.world.core",
+                    "action": {"kind": "back"},
+                    "postcondition": {"kind": "state_changed"},
+                    "timeout_seconds": 2.5,
+                },
+                reason=(
+                    "Explicit reversible CORE Browser back action with "
+                    "verified state-change postcondition"
+                ),
+                memory_records_considered=memory_count,
+            )
+
+        if (
+            normalized == "interaction core browser swipe test"
+            and self._tool_available("interaction.perform")
+        ):
+            return RoutePlan(
+                intent=RouteIntent.INTERACTION_PERFORM,
+                tool_name="interaction.perform",
+                arguments={
+                    "channel": "android",
+                    "expected_package": "ai.world.core",
+                    "action": {
+                        "kind": "swipe",
+                        "x1": 500,
+                        "y1": 1200,
+                        "x2": 500,
+                        "y2": 1150,
+                        "duration_ms": 150,
+                    },
+                    "ensure_foreground": True,
+                    "postcondition": {
+                        "kind": "native_package_equals",
+                        "value": "ai.world.core",
+                    },
+                    "timeout_seconds": 1.0,
+                },
+                reason=(
+                    "Bounded reversible swipe inside CORE Browser with "
+                    "atomic foreground assurance and verified package postcondition"
+                ),
+                memory_records_considered=memory_count,
+            )
 
         wants_settings = (
             "reglages" in normalized
