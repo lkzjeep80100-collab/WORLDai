@@ -6,14 +6,22 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.HardwareBuffer;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
 import android.view.Display;
+import android.view.Gravity;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
 import java.util.concurrent.CountDownLatch;
@@ -25,6 +33,8 @@ public final class CoreAccessibilityService extends AccessibilityService {
     private static volatile CoreAccessibilityService INSTANCE;
     private final Handler main = new Handler(Looper.getMainLooper());
     private BridgeServer bridge;
+    private WindowManager overlayWindow;
+    private TextView controlOverlay;
 
     static boolean isConnected() {
         return INSTANCE != null;
@@ -37,6 +47,13 @@ public final class CoreAccessibilityService extends AccessibilityService {
         }
     }
 
+    static void refreshControlOverlayIfConnected() {
+        CoreAccessibilityService service = INSTANCE;
+        if (service != null) {
+            service.main.post(service::refreshControlOverlay);
+        }
+    }
+
     private synchronized void ensureBridge() {
         if (bridge == null || !bridge.isRunning()) {
             if (bridge != null) {
@@ -45,6 +62,76 @@ public final class CoreAccessibilityService extends AccessibilityService {
             bridge = new BridgeServer(this);
             bridge.start();
         }
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable controlBackground(boolean enabled) {
+        GradientDrawable background = new GradientDrawable();
+        background.setCornerRadius(dp(18));
+        background.setColor(enabled ? Color.rgb(20, 92, 56) : Color.rgb(100, 38, 38));
+        background.setStroke(dp(1), Color.WHITE);
+        return background;
+    }
+
+    private void installControlOverlay() {
+        if (controlOverlay != null) {
+            refreshControlOverlay();
+            return;
+        }
+        overlayWindow = (WindowManager) getSystemService(WINDOW_SERVICE);
+        TextView control = new TextView(this);
+        control.setGravity(Gravity.CENTER);
+        control.setTextColor(Color.WHITE);
+        control.setTextSize(13f);
+        control.setTypeface(Typeface.DEFAULT_BOLD);
+        control.setPadding(dp(12), dp(7), dp(12), dp(7));
+        control.setOnClickListener(v -> {
+            CoreControlState.toggleActionsEnabled(this);
+            refreshControlOverlay();
+        });
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                dp(92),
+                dp(42),
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+        );
+        params.gravity = Gravity.TOP | Gravity.END;
+        params.x = dp(12);
+        params.y = dp(96);
+        overlayWindow.addView(control, params);
+        controlOverlay = control;
+        refreshControlOverlay();
+    }
+
+    private void refreshControlOverlay() {
+        if (controlOverlay == null) {
+            return;
+        }
+        boolean enabled = CoreControlState.actionsEnabled(this);
+        controlOverlay.setText(enabled ? "CORE ON" : "CORE OFF");
+        controlOverlay.setBackground(controlBackground(enabled));
+        controlOverlay.setContentDescription(
+                enabled
+                        ? "CORE actions active. Touch to pause."
+                        : "CORE actions paused. Touch to resume."
+        );
+    }
+
+    private void removeControlOverlay() {
+        if (overlayWindow != null && controlOverlay != null) {
+            try {
+                overlayWindow.removeView(controlOverlay);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        controlOverlay = null;
+        overlayWindow = null;
     }
 
     @Override
@@ -60,6 +147,7 @@ public final class CoreAccessibilityService extends AccessibilityService {
             // MainActivity can start it when foreground-service launch is restricted.
         }
         ensureBridge();
+        installControlOverlay();
     }
 
     @Override
@@ -74,6 +162,7 @@ public final class CoreAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        removeControlOverlay();
         if (bridge != null) {
             bridge.stop();
             bridge = null;
@@ -221,6 +310,115 @@ public final class CoreAccessibilityService extends AccessibilityService {
         return result.get();
     }
 
+    private AccessibilityNodeInfo uniqueEditableNode(
+            AccessibilityNodeInfo root
+    ) {
+        AccessibilityNodeInfo[] found = new AccessibilityNodeInfo[1];
+        int[] count = new int[] {0};
+        collectEditableNodes(root, found, count);
+        return count[0] == 1 ? found[0] : null;
+    }
+
+    private void collectEditableNodes(
+            AccessibilityNodeInfo node,
+            AccessibilityNodeInfo[] found,
+            int[] count
+    ) {
+        if (node == null || count[0] > 1) {
+            return;
+        }
+        CharSequence className = node.getClassName();
+        boolean editTextClass =
+                className != null
+                        && "android.widget.EditText".contentEquals(className);
+        if (node.isEditable() || editTextClass) {
+            count[0]++;
+            if (count[0] == 1) {
+                found[0] = node;
+            }
+            if (count[0] > 1) {
+                return;
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                collectEditableNodes(child, found, count);
+            }
+        }
+    }
+
+    private AccessibilityNodeInfo uniqueClickableTextNode(
+            AccessibilityNodeInfo root,
+            String exactText
+    ) {
+        AccessibilityNodeInfo[] found = new AccessibilityNodeInfo[1];
+        int[] count = new int[] {0};
+        collectClickableTextNodes(root, exactText, found, count);
+        return count[0] == 1 ? found[0] : null;
+    }
+
+    private void collectClickableTextNodes(
+            AccessibilityNodeInfo node,
+            String exactText,
+            AccessibilityNodeInfo[] found,
+            int[] count
+    ) {
+        if (node == null || count[0] > 1) {
+            return;
+        }
+        CharSequence text = node.getText();
+        if (
+                node.isEnabled()
+                        && node.isClickable()
+                        && text != null
+                        && exactText.contentEquals(text)
+        ) {
+            count[0]++;
+            if (count[0] == 1) {
+                found[0] = node;
+            }
+            if (count[0] > 1) {
+                return;
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                collectClickableTextNodes(child, exactText, found, count);
+            }
+        }
+    }
+
+    boolean clickExactText(String exactText) throws InterruptedException {
+        if (exactText == null || exactText.isBlank() || exactText.length() > 240) {
+            return false;
+        }
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) {
+            return false;
+        }
+        AccessibilityNodeInfo target =
+                uniqueClickableTextNode(root, exactText);
+        if (target == null) {
+            return false;
+        }
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicBoolean result = new AtomicBoolean(false);
+        main.post(() -> {
+            result.set(
+                    target.performAction(
+                            AccessibilityNodeInfo.ACTION_CLICK
+                    )
+            );
+            latch.countDown();
+        });
+        if (!latch.await(2, TimeUnit.SECONDS)) {
+            return false;
+        }
+        return result.get();
+    }
+
     boolean setText(String text) throws InterruptedException {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) {
@@ -229,8 +427,12 @@ public final class CoreAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo target =
                 root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (target == null) {
+            target = uniqueEditableNode(root);
+        }
+        if (target == null) {
             return false;
         }
+        final AccessibilityNodeInfo selected = target;
         Bundle args = new Bundle();
         args.putCharSequence(
                 AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
@@ -239,8 +441,10 @@ public final class CoreAccessibilityService extends AccessibilityService {
         CountDownLatch latch = new CountDownLatch(1);
         AtomicBoolean result = new AtomicBoolean(false);
         main.post(() -> {
+            selected.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            selected.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             result.set(
-                    target.performAction(
+                    selected.performAction(
                             AccessibilityNodeInfo.ACTION_SET_TEXT,
                             args
                     )
@@ -261,6 +465,37 @@ public final class CoreAccessibilityService extends AccessibilityService {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(intent);
         return true;
+    }
+
+    boolean launchBrowser(String rawUrl) throws InterruptedException {
+        if (rawUrl != null && !rawUrl.isBlank() && !BrowserActivity.isAllowed(rawUrl)) {
+            return false;
+        }
+        Intent intent = new Intent(this, BrowserActivity.class);
+        intent.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP
+        );
+        if (rawUrl != null && !rawUrl.isBlank()) {
+            intent.setData(Uri.parse(rawUrl));
+        }
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicBoolean result = new AtomicBoolean(false);
+        main.post(() -> {
+            try {
+                startActivity(intent);
+                result.set(true);
+            } catch (RuntimeException ignored) {
+                result.set(false);
+            } finally {
+                latch.countDown();
+            }
+        });
+        if (!latch.await(2, TimeUnit.SECONDS)) {
+            return false;
+        }
+        return result.get();
     }
 
     String captureScreenshotBase64() throws Exception {
