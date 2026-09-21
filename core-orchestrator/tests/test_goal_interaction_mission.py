@@ -174,11 +174,13 @@ with tempfile.TemporaryDirectory() as tmpdir:
     print("TERMINAL MARKER STOPS BEFORE ANY EXTRA ACTION: OK")
 
     blocked = dom("Payer", "x")
-    assert planner.continue_plan(
+    step = planner.continue_plan(
         plan,
         [{"tool": "interaction.observe", "output": blocked}],
-    ) == ()
-    print("SENSITIVE CONTROL STILL FAILS CLOSED: OK")
+    )
+    assert len(step) == 1
+    assert step[0].arguments["action"]["kind"] == "swipe"
+    print("SENSITIVE CONTROL STILL NEVER CLICKS; SCROLL ONLY: OK")
     memory.close()
 
 print("CORE GOAL-DIRECTED INTERACTION MISSION v0.17: PASS")
