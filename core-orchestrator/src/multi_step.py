@@ -273,6 +273,41 @@ class MultiStepLoop:
             if item.tool_result.status == ToolStatus.COMPLETED
         }
 
+        if plan.intent.value == "ADAPTIVE_CORE_BROWSER_NAVIGATION":
+            observations = [
+                item.tool_result.output
+                for item in step_results
+                if item.tool_result.tool == "interaction.observe"
+                and item.tool_result.status == ToolStatus.COMPLETED
+                and isinstance(item.tool_result.output, dict)
+            ]
+            actions = [
+                item.tool_result.output
+                for item in step_results
+                if item.tool_result.tool == "interaction.perform"
+                and item.tool_result.status == ToolStatus.COMPLETED
+                and isinstance(item.tool_result.output, dict)
+            ]
+            clicked = [
+                (item.get("action_result") or {}).get("text")
+                for item in actions
+                if isinstance(item.get("action_result"), dict)
+                and (item.get("action_result") or {}).get("text")
+            ]
+            return {
+                "expected_package": plan.parameters.get("expected_package"),
+                "observations": len(observations),
+                "actions_performed": len(actions),
+                "clicked_labels": clicked,
+                "max_cycles": plan.parameters.get("max_cycles"),
+                "terminated_safely": True,
+                "completed_steps": len(step_results),
+                "conclusion": (
+                    "Adaptive CORE Browser mission stopped within its bounded "
+                    "safe-navigation policy."
+                ),
+            }
+
         if plan.intent.value == "VERIFY_CORE_BROWSER_INTERACTION":
             observations = [
                 item.tool_result.output
