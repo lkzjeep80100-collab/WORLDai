@@ -31,13 +31,29 @@ def _package(args: dict[str, Any]) -> str:
 
 def register_interaction_tools(registry: ToolRegistry, controller) -> None:
     def observe(args: dict[str, Any]) -> dict[str, Any]:
-        if set(args) != {"channel", "expected_package"}:
+        allowed = {
+            "channel",
+            "expected_package",
+            "cycle",
+            "settle_ms",
+        }
+        unknown = set(args) - allowed
+        if unknown:
+            raise ValueError(
+                f"unsupported interaction.observe fields: {sorted(unknown)}"
+            )
+        if not {"channel", "expected_package"} <= set(args):
             raise ValueError(
                 "interaction.observe requires channel and expected_package"
             )
         channel = args["channel"]
         if channel not in {"android", "browser"}:
             raise ValueError("channel must be android or browser")
+        settle_ms = int(args.get("settle_ms", 0))
+        if settle_ms < 0 or settle_ms > 2000:
+            raise ValueError("settle_ms must be between 0 and 2000")
+        if settle_ms:
+            time.sleep(settle_ms / 1000.0)
         return capture_state(
             controller,
             channel=channel,
@@ -167,6 +183,7 @@ def register_interaction_tools(registry: ToolRegistry, controller) -> None:
             "recovery",
             "timeout_seconds",
             "ensure_foreground",
+            "cycle",
         }
         unknown = set(args) - allowed
         if unknown:
@@ -253,6 +270,9 @@ def register_interaction_tools(registry: ToolRegistry, controller) -> None:
                 expected_package=package,
                 action=action,
             )
+            if isinstance(action_result, dict):
+                action_result = dict(action_result)
+                action_result["package_after"] = controller.adb.current_package()
 
         if postcondition.get("kind") == "native_package_equals":
             wanted_package = postcondition.get("value")
