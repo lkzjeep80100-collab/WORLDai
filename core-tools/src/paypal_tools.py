@@ -24,6 +24,8 @@ PAYPAL_LIVE_BASE = "https://api-m.paypal.com"
 PAYPAL_SANDBOX_BASE = "https://api-m.sandbox.paypal.com"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 REFERENCE_RE = re.compile(r"^[A-Za-z0-9._:-]{1,63}$")
+PAYMENT_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,108}$")
+PAYMENT_RESOURCE_ID_RE = re.compile(r"^[A-Z]{3}-[A-Z0-9]+$")
 
 
 class PayPalBackendUnavailable(RuntimeError):
@@ -69,6 +71,44 @@ def _validate_payout_args(args: dict[str, Any]) -> dict[str, str]:
         "destination": destination,
         "reference": reference,
         "note": note,
+    }
+
+
+def _validate_payment_link_args(args: dict[str, Any]) -> dict[str, str]:
+    allowed = {"amount", "currency", "name", "description", "reference"}
+    unknown = set(args) - allowed
+    if unknown:
+        raise ValueError(
+            f"unsupported PayPal payment-link fields: {sorted(unknown)}"
+        )
+    required = {"amount", "currency", "name", "reference"}
+    missing = required - set(args)
+    if missing:
+        raise ValueError(
+            f"missing PayPal payment-link fields: {sorted(missing)}"
+        )
+    currency = str(args["currency"]).strip().upper()
+    if currency != "EUR":
+        raise ValueError(
+            "CORE PayPal payment links are currently restricted to EUR"
+        )
+    name = str(args["name"]).strip()
+    if not name or len(name) > 127:
+        raise ValueError("name must be between 1 and 127 characters")
+    description = str(args.get("description") or "").strip()
+    if len(description) > 2048:
+        raise ValueError("description must be <= 2048 characters")
+    reference = str(args["reference"]).strip()
+    if not PAYMENT_REQUEST_ID_RE.fullmatch(reference):
+        raise ValueError(
+            "reference must be 1-108 letters, digits, _ or -"
+        )
+    return {
+        "amount": _normalize_amount(args["amount"]),
+        "currency": currency,
+        "name": name,
+        "description": description,
+        "reference": reference,
     }
 
 
@@ -139,6 +179,110 @@ class PayPalPayoutClient:
         if not isinstance(token, str) or not token:
             raise PayPalBackendUnavailable("PayPal OAuth returned no access token")
         return token
+    def create_payment_link(
+        self,
+        args: dict[str, Any],
+    ) -> dict[str, Any]:
+        item = _validate_payment_link_args(args)
+        token = self._token()
+        line_item = {
+            "name": item["name"],
+            "product_id": item["reference"],
+            "unit_amount": {
+                "currency_code": item["currency"],
+                "value": item["amount"],
+            },
+            "collect_shipping_address": False,
+        }
+        if item["description"]:
+            line_item["description"] = item["description"]
+        payload = {
+            "integration_mode": "LINK",
+            "type": "BUY_NOW",
+            "reusable": "MULTIPLE",
+            "line_items": [line_item],
+        }
+        request = Request(
+            f"{self.base_url}/v1/checkout/payment-resources",
+            data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "PayPal-Request-Id": item["reference"],
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=30) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            raise RuntimeError(self._error_detail(exc)) from exc
+        except (URLError, TimeoutError) as exc:
+            raise RuntimeError(
+                f"PayPal payment-link creation unavailable: {exc}"
+            ) from exc
+
+        resource_id = result.get("id")
+        payment_link = result.get("payment_link")
+        status = result.get("status")
+        return {
+            "command": "paypal-payment-link-create",
+            "service": PAYPAL_SERVICE,
+            "account": PAYPAL_ACCOUNT,
+            "mode": self.mode,
+            "resource_id": resource_id,
+            "payment_link": payment_link,
+            "status": status,
+            "amount": f"{item['amount']} {item['currency']}",
+            "name": item["name"],
+            "reference": item["reference"],
+            "active": bool(resource_id)
+            and isinstance(payment_link, str)
+            and status == "ACTIVE",
+        }
+
+    def get_payment_link(
+        self,
+        resource_id: str,
+    ) -> dict[str, Any]:
+        resource_id = str(resource_id).strip().upper()
+        if not PAYMENT_RESOURCE_ID_RE.fullmatch(resource_id):
+            raise ValueError("invalid PayPal payment resource id")
+        token = self._token()
+        request = Request(
+            f"{self.base_url}/v1/checkout/payment-resources/{resource_id}",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+            method="GET",
+        )
+        try:
+            with urlopen(request, timeout=20) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            raise RuntimeError(self._error_detail(exc)) from exc
+        except (URLError, TimeoutError) as exc:
+            raise RuntimeError(
+                f"PayPal payment-link lookup unavailable: {exc}"
+            ) from exc
+
+        return {
+            "command": "paypal-payment-link-get",
+            "service": PAYPAL_SERVICE,
+            "account": PAYPAL_ACCOUNT,
+            "mode": self.mode,
+            "resource_id": result.get("id"),
+            "payment_link": result.get("payment_link"),
+            "status": result.get("status"),
+            "integration_mode": result.get("integration_mode"),
+            "type": result.get("type"),
+            "reusable": result.get("reusable"),
+            "active": result.get("status") == "ACTIVE",
+        }
+
     def create_payout(self, args: dict[str, Any]) -> dict[str, Any]:
         item = _validate_payout_args(args)
         token = self._token()
@@ -229,6 +373,96 @@ def register_paypal_tools(
             "service": PAYPAL_SERVICE,
             "account": PAYPAL_ACCOUNT,
             "permission_scope": "paypal-status",
+        },
+    ))
+
+    def create_link_handler(args: dict[str, Any]) -> dict[str, Any]:
+        return client.create_payment_link(args)
+
+    def create_link_context(args: dict[str, Any]) -> dict[str, Any]:
+        item = _validate_payment_link_args(args)
+        return {
+            "amount": f"{item['amount']} {item['currency']}",
+            "destination": PAYPAL_ACCOUNT,
+            "service": PAYPAL_SERVICE,
+            "account": PAYPAL_ACCOUNT,
+            "permission_scope": f"paypal-{client.mode}-receive-link-create",
+            "strategic_objective": "authorized-paypal-receive-payment",
+        }
+
+    def create_link_verifier(args, result) -> VerificationResult:
+        ok = (
+            isinstance(result, dict)
+            and result.get("command") == "paypal-payment-link-create"
+            and result.get("service") == PAYPAL_SERVICE
+            and result.get("account") == PAYPAL_ACCOUNT
+            and result.get("active") is True
+            and isinstance(result.get("resource_id"), str)
+            and bool(result.get("resource_id"))
+            and isinstance(result.get("payment_link"), str)
+            and result.get("payment_link", "").startswith("https://")
+        )
+        return VerificationResult(
+            ok,
+            (
+                "PayPal active payment link created and verified"
+                if ok
+                else "PayPal payment link creation not verified"
+            ),
+        )
+
+    registry.register(ToolDefinition(
+        name="finance.paypal.receive.link.create",
+        description=(
+            "Create a fixed-price reusable PayPal-hosted payment link "
+            "for the hard-bound CORE PayPal account."
+        ),
+        risk=RiskLevel.MODERATE_EXTERNAL,
+        affected_systems=("PayPal", "incoming payments"),
+        handler=create_link_handler,
+        verifier=create_link_verifier,
+        permission_context=create_link_context,
+    ))
+
+    def get_link_handler(args: dict[str, Any]) -> dict[str, Any]:
+        if set(args) != {"resource_id"}:
+            raise ValueError(
+                "finance.paypal.receive.link.get requires only resource_id"
+            )
+        return client.get_payment_link(args["resource_id"])
+
+    def get_link_verifier(args, result) -> VerificationResult:
+        ok = (
+            isinstance(result, dict)
+            and result.get("command") == "paypal-payment-link-get"
+            and result.get("service") == PAYPAL_SERVICE
+            and result.get("account") == PAYPAL_ACCOUNT
+            and result.get("resource_id")
+            == str(args["resource_id"]).strip().upper()
+        )
+        return VerificationResult(
+            ok,
+            (
+                "PayPal payment-link resource read verified"
+                if ok
+                else "PayPal payment-link read invalid"
+            ),
+        )
+
+    registry.register(ToolDefinition(
+        name="finance.paypal.receive.link.get",
+        description=(
+            "Read one PayPal payment-link resource. This reports link "
+            "state, not proof that a customer payment was received."
+        ),
+        risk=RiskLevel.OBSERVATION,
+        affected_systems=("PayPal", "incoming payments"),
+        handler=get_link_handler,
+        verifier=get_link_verifier,
+        permission_context=lambda args: {
+            "service": PAYPAL_SERVICE,
+            "account": PAYPAL_ACCOUNT,
+            "permission_scope": "paypal-receive-link-read",
         },
     ))
 
