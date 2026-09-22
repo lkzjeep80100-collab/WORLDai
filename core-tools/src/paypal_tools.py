@@ -15,7 +15,10 @@ try:
     from permissions import SensitiveDomain
 except ImportError:
     SensitiveDomain = None
-from paypal_receipts import PayPalReceipt, PayPalReceiptStore
+from paypal_receipts import (
+    PayPalReceiptStore,
+    persist_verified_webhook,
+)
 from registry import ToolDefinition, ToolRegistry
 from verification import VerificationResult
 
@@ -642,27 +645,10 @@ def register_paypal_tools(
         if not isinstance(headers, dict):
             raise ValueError("headers must be an object")
         result = client.verify_webhook(headers, raw_body)
-        saved = False
-        duplicate = False
-        if result.get("verified") is True and result.get("event_id"):
-            event_id = result["event_id"]
-            existing = receipt_store.get(event_id)
-            receipt = PayPalReceipt(
-                event_id=event_id,
-                event_type=result.get("event_type") or "",
-                state=result.get("state") or "VERIFIED_IGNORED",
-                capture_id=result.get("capture_id"),
-                order_id=result.get("order_id"),
-                amount=result.get("amount"),
-                currency=result.get("currency"),
-                payee_email=result.get("payee_email"),
-                merchant_id=result.get("merchant_id"),
-                verified=True,
-                raw_event=result.get("raw_event") or {},
-            )
-            receipt_store.save(receipt)
-            saved = True
-            duplicate = existing is not None
+        saved, duplicate = persist_verified_webhook(
+            receipt_store,
+            result,
+        )
         result["receipt_saved"] = saved
         result["duplicate"] = duplicate
         return result
