@@ -160,10 +160,23 @@ def main() -> int:
             str(ROOT / "core-tools" / "state" / "paypal-receipts"),
         )
     )
+    paypal_client = PayPalPayoutClient()
+    if (
+        paypal_client.configured
+        and not paypal_client.webhook_id
+        and paypal_client.webhook_url
+    ):
+        bootstrap = paypal_client.ensure_webhook()
+        print(
+            "CORE PayPal webhook bootstrap "
+            f"created={bootstrap['created']} ready=true",
+            flush=True,
+        )
+
     server = CoreWebhookServer(
         (host, port),
         WebhookHandler,
-        PayPalPayoutClient(),
+        paypal_client,
         PayPalReceiptStore(receipt_dir),
     )
     print(

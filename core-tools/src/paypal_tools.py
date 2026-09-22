@@ -125,6 +125,7 @@ class PayPalPayoutClient:
         self.client_id = os.environ.get("CORE_PAYPAL_CLIENT_ID")
         self.client_secret = os.environ.get("CORE_PAYPAL_CLIENT_SECRET")
         self.webhook_id = os.environ.get("CORE_PAYPAL_WEBHOOK_ID")
+        self.webhook_url = os.environ.get("CORE_PAYPAL_WEBHOOK_URL")
         self.merchant_id = os.environ.get("CORE_PAYPAL_MERCHANT_ID")
     @property
     def base_url(self) -> str | None:
@@ -146,6 +147,7 @@ class PayPalPayoutClient:
             "mode": self.mode,
             "configured": self.configured,
             "webhook_configured": bool(self.webhook_id),
+            "webhook_url_configured": bool(self.webhook_url),
             "merchant_id_configured": bool(self.merchant_id),
             "credentials_source": "environment" if self.configured else None,
         }
@@ -188,6 +190,106 @@ class PayPalPayoutClient:
         if not isinstance(token, str) or not token:
             raise PayPalBackendUnavailable("PayPal OAuth returned no access token")
         return token
+
+    def ensure_webhook(
+        self,
+        webhook_url: str | None = None,
+    ) -> dict[str, Any]:
+        if not self.configured:
+            raise PayPalBackendUnavailable(
+                "PayPal backend is not configured"
+            )
+        target = str(webhook_url or self.webhook_url or "").strip()
+        if not target.startswith("https://"):
+            raise ValueError("PayPal webhook URL must be HTTPS")
+
+        token = self._token()
+
+        def api(
+            method: str,
+            path: str,
+            payload: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            data = None
+            if payload is not None:
+                data = json.dumps(
+                    payload,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            request = Request(
+                f"{self.base_url}{path}",
+                data=data,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                },
+                method=method,
+            )
+            try:
+                with urlopen(request, timeout=20) as response:
+                    return json.loads(
+                        response.read().decode("utf-8")
+                    )
+            except HTTPError as exc:
+                raise RuntimeError(self._error_detail(exc)) from exc
+            except (URLError, TimeoutError) as exc:
+                raise RuntimeError(
+                    f"PayPal webhook API unavailable: {exc}"
+                ) from exc
+
+        listing = api("GET", "/v1/notifications/webhooks")
+        webhooks = listing.get("webhooks")
+        if not isinstance(webhooks, list):
+            webhooks = []
+        for webhook in webhooks:
+            if not isinstance(webhook, dict):
+                continue
+            webhook_id = webhook.get("id")
+            if webhook.get("url") == target and isinstance(
+                webhook_id, str
+            ) and webhook_id:
+                self.webhook_id = webhook_id
+                self.webhook_url = target
+                return {
+                    "command": "paypal-webhook-bootstrap",
+                    "service": PAYPAL_SERVICE,
+                    "account": PAYPAL_ACCOUNT,
+                    "mode": self.mode,
+                    "webhook_id": webhook_id,
+                    "webhook_url": target,
+                    "created": False,
+                }
+
+        created = api(
+            "POST",
+            "/v1/notifications/webhooks",
+            {
+                "url": target,
+                "event_types": [
+                    {"name": "PAYMENT.CAPTURE.COMPLETED"},
+                    {"name": "PAYMENT.CAPTURE.PENDING"},
+                    {"name": "PAYMENT.CAPTURE.DENIED"},
+                ],
+            },
+        )
+        webhook_id = created.get("id")
+        if not isinstance(webhook_id, str) or not webhook_id:
+            raise RuntimeError(
+                "PayPal webhook creation returned no webhook id"
+            )
+        self.webhook_id = webhook_id
+        self.webhook_url = target
+        return {
+            "command": "paypal-webhook-bootstrap",
+            "service": PAYPAL_SERVICE,
+            "account": PAYPAL_ACCOUNT,
+            "mode": self.mode,
+            "webhook_id": webhook_id,
+            "webhook_url": target,
+            "created": True,
+        }
+
     def verify_webhook(
         self,
         headers: dict[str, Any],
