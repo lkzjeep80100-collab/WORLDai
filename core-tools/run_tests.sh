@@ -23,6 +23,9 @@ echo
 python core-tools/tests/test_paypal_tools.py
 
 echo
+python core-tools/tests/test_paypal_webhook_bootstrap.py
+
+echo
 python core-tools/tests/test_paypal_webhook_client.py
 
 echo
