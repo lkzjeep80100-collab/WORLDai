@@ -94,3 +94,30 @@ class PayPalReceiptStore:
                 json.loads(path.read_text(encoding="utf-8"))
             )
         return results
+
+
+def persist_verified_webhook(
+    store: PayPalReceiptStore,
+    result: dict[str, Any],
+) -> tuple[bool, bool]:
+    if result.get("verified") is not True:
+        return False, False
+    event_id = str(result.get("event_id") or "").strip()
+    if not event_id:
+        raise ValueError("verified PayPal webhook has no event id")
+    existing = store.get(event_id)
+    receipt = PayPalReceipt(
+        event_id=event_id,
+        event_type=str(result.get("event_type") or ""),
+        state=str(result.get("state") or "VERIFIED_IGNORED"),
+        capture_id=result.get("capture_id"),
+        order_id=result.get("order_id"),
+        amount=result.get("amount"),
+        currency=result.get("currency"),
+        payee_email=result.get("payee_email"),
+        merchant_id=result.get("merchant_id"),
+        verified=True,
+        raw_event=result.get("raw_event") or {},
+    )
+    store.save(receipt)
+    return True, existing is not None
