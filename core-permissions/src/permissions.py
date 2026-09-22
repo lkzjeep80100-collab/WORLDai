@@ -93,6 +93,11 @@ MATERIAL_FIELDS = (
 )
 
 
+CORE_FINANCIAL_SERVICE = "paypal"
+CORE_FINANCIAL_ACCOUNT = "loveluna8069@gmail.com"
+CORE_FINANCIAL_ACTION_PREFIX = "finance."
+
+
 class DirectAuthorizationGrantDisabled(PermissionError):
     pass
 
@@ -162,6 +167,22 @@ class PermissionEngine:
         self,
         request: ActionRequest,
     ) -> PermissionResult:
+
+        if request.action.startswith(CORE_FINANCIAL_ACTION_PREFIX):
+            if (
+                request.service != CORE_FINANCIAL_SERVICE
+                or request.account != CORE_FINANCIAL_ACCOUNT
+            ):
+                return PermissionResult(
+                    request_id=request.id,
+                    decision=PermissionDecision.DENY,
+                    reason=(
+                        "Financial authority is hard-bound to PayPal account "
+                        f"{CORE_FINANCIAL_ACCOUNT}"
+                    ),
+                    permission_basis=None,
+                    risk=request.risk,
+                )
 
         # Level 4 always requires human intervention.
         if request.risk == RiskLevel.CRITICAL:

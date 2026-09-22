@@ -14,6 +14,8 @@ from permissions import (
     PermissionDecision,
     PermissionEngine,
     RiskLevel,
+    CORE_FINANCIAL_SERVICE,
+    CORE_FINANCIAL_ACCOUNT,
 )
 
 
@@ -108,6 +110,54 @@ store.install(authority.issue(payment_auth))
 
 assert engine.evaluate(money).decision == PermissionDecision.ALLOW
 print("LEVEL 3 EXPLICIT AUTHORIZATION: OK")
+
+
+paypal_request = ActionRequest(
+    action="finance.paypal.send",
+    risk=RiskLevel.SENSITIVE,
+    amount="10 EUR",
+    destination="merchant-A",
+    service="paypal",
+    account="loveluna8069@gmail.com",
+    permission_scope="send-exact-payment",
+)
+paypal_authorization = Authorization(
+    action="finance.paypal.send",
+    max_risk=RiskLevel.SENSITIVE,
+    amount="10 EUR",
+    destination="merchant-A",
+    service="paypal",
+    account="loveluna8069@gmail.com",
+    permission_scope="send-exact-payment",
+    granted_by="founder",
+)
+store.install(authority.issue(paypal_authorization))
+assert engine.evaluate(paypal_request).decision == PermissionDecision.ALLOW
+
+outside_service = ActionRequest(
+    action="finance.paypal.send",
+    risk=RiskLevel.SENSITIVE,
+    amount="10 EUR",
+    destination="merchant-A",
+    service="revolut",
+    account="loveluna8069@gmail.com",
+    permission_scope="send-exact-payment",
+)
+assert engine.evaluate(outside_service).decision == PermissionDecision.DENY
+
+outside_account = ActionRequest(
+    action="finance.paypal.send",
+    risk=RiskLevel.SENSITIVE,
+    amount="10 EUR",
+    destination="merchant-A",
+    service="paypal",
+    account="another@example.com",
+    permission_scope="send-exact-payment",
+)
+assert engine.evaluate(outside_account).decision == PermissionDecision.DENY
+assert CORE_FINANCIAL_SERVICE == "paypal"
+assert CORE_FINANCIAL_ACCOUNT == "loveluna8069@gmail.com"
+print("FINANCIAL AUTHORITY STOPS AT PAYPAL LOVELUNA: OK")
 
 
 # Change amount -> new approval.
