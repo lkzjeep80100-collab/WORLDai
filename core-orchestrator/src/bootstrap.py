@@ -16,6 +16,7 @@ from identity_memory import IdentityMemoryAuthorizer
 from local_tools import build_default_registry
 from terminal_tools import register_terminal_tools
 from paypal_tools import register_paypal_tools
+from paypal_receipts import PayPalReceiptStore
 from memory_engine import MemoryEngine
 from multi_step import MultiStepLoop
 from workflow_journal import WorkflowJournalStore
@@ -52,7 +53,13 @@ def build_components(project_root: str | Path) -> CoreComponents:
     )
     registry = build_default_registry(root)
     register_terminal_tools(registry, root)
-    register_paypal_tools(registry)
+    paypal_receipt_store = PayPalReceiptStore(
+        root / "core-tools" / "state" / "paypal-receipts"
+    )
+    register_paypal_tools(
+        registry,
+        receipt_store=paypal_receipt_store,
+    )
 
     android = AndroidUIController(
         build_android_backend(root),
