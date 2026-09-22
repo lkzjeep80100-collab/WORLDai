@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+import json
+import os
+import tempfile
+
+
+@dataclass(frozen=True)
+class PayPalReceipt:
+    event_id: str
+    event_type: str
+    state: str
+    capture_id: str | None
+    order_id: str | None
+    amount: str | None
+    currency: str | None
+    payee_email: str | None
+    merchant_id: str | None
+    verified: bool
+    raw_event: dict[str, Any]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "event_id": self.event_id,
+            "event_type": self.event_type,
+            "state": self.state,
+            "capture_id": self.capture_id,
+            "order_id": self.order_id,
+            "amount": self.amount,
+            "currency": self.currency,
+            "payee_email": self.payee_email,
+            "merchant_id": self.merchant_id,
+            "verified": self.verified,
+            "raw_event": self.raw_event,
+        }
+
+
+class PayPalReceiptStore:
+    def __init__(self, root: str | Path) -> None:
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, event_id: str) -> Path:
+        safe = "".join(
+            ch for ch in event_id
+            if ch.isalnum() or ch in {"-", "_"}
+        )
+        if not safe or safe != event_id:
+            raise ValueError("invalid PayPal event id")
+        return self.root / f"{safe}.json"
+
+    def get(self, event_id: str) -> dict[str, Any] | None:
+        path = self._path(event_id)
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def save(self, receipt: PayPalReceipt) -> dict[str, Any]:
+        path = self._path(receipt.event_id)
+        existing = self.get(receipt.event_id)
+        if existing is not None:
+            return existing
+
+        payload = receipt.as_dict()
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=".paypal-receipt-",
+            suffix=".json",
+            dir=str(self.root),
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(
+                    payload,
+                    handle,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    indent=2,
+                )
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_name, path)
+        finally:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+        return payload
+
+    def list_receipts(self) -> list[dict[str, Any]]:
+        results = []
+        for path in sorted(self.root.glob("*.json")):
+            results.append(
+                json.loads(path.read_text(encoding="utf-8"))
+            )
+        return results

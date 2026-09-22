@@ -26,6 +26,12 @@ echo
 python core-tools/tests/test_paypal_receive_tools.py
 
 echo
+python core-tools/tests/test_paypal_webhook_client.py
+
+echo
+python core-tools/tests/test_paypal_webhooks.py
+
+echo
 echo "======================================"
 echo " CORE TOOLS: ALL TESTS PASSED"
 echo "======================================"
