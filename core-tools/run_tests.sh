@@ -23,13 +23,13 @@ echo
 python core-tools/tests/test_paypal_tools.py
 
 echo
-python core-tools/tests/test_paypal_receive_tools.py
-
-echo
 python core-tools/tests/test_paypal_webhook_client.py
 
 echo
 python core-tools/tests/test_paypal_webhooks.py
+
+echo
+python core-tools/tests/test_paypal_webhook_server.py
 
 echo
 echo "======================================"
