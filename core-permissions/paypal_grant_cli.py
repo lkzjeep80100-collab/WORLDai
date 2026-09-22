@@ -35,10 +35,17 @@ def normalize_amount(value: str) -> str:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        description="Create one exact one-shot CORE PayPal payout grant"
+        description=(
+            "Create one exact one-shot CORE PayPal payout or receive-link grant"
+        )
+    )
+    parser.add_argument(
+        "--operation",
+        choices=("payout", "receive-link"),
+        default="payout",
     )
     parser.add_argument("--amount", required=True)
-    parser.add_argument("--destination", required=True)
+    parser.add_argument("--destination")
     parser.add_argument(
         "--mode",
         choices=("sandbox", "live"),
@@ -53,9 +60,14 @@ def main(argv: list[str]) -> int:
 
     if not 1 <= args.duration_minutes <= 15:
         parser.error("duration-minutes must be between 1 and 15")
-    destination = args.destination.strip()
-    if not EMAIL_RE.fullmatch(destination):
-        parser.error("destination must be a valid email")
+    if args.operation == "payout":
+        if not args.destination:
+            parser.error("--destination is required for payout")
+        destination = args.destination.strip()
+        if not EMAIL_RE.fullmatch(destination):
+            parser.error("destination must be a valid email")
+    else:
+        destination = PAYPAL_ACCOUNT
 
     try:
         amount = normalize_amount(args.amount)
@@ -69,17 +81,30 @@ def main(argv: list[str]) -> int:
         ROOT / "core-permissions" / "data" / "authorizations.jsonl",
         authority=authority,
     )
+    if args.operation == "payout":
+        action = "finance.paypal.payout"
+        max_risk = RiskLevel.SENSITIVE
+        permission_scope = f"paypal-{args.mode}-payout"
+        irreversible = True
+        objective = "authorized-paypal-financial-operation"
+    else:
+        action = "finance.paypal.receive.link.create"
+        max_risk = RiskLevel.MODERATE_EXTERNAL
+        permission_scope = f"paypal-{args.mode}-receive-link-create"
+        irreversible = False
+        objective = "authorized-paypal-receive-payment"
+
     authorization = Authorization(
-        action="finance.paypal.payout",
+        action=action,
         actor="CORE",
-        max_risk=RiskLevel.SENSITIVE,
+        max_risk=max_risk,
         amount=amount,
         destination=destination,
         service="paypal",
-        permission_scope=f"paypal-{args.mode}-payout",
+        permission_scope=permission_scope,
         account=PAYPAL_ACCOUNT,
-        irreversible=True,
-        strategic_objective="authorized-paypal-financial-operation",
+        irreversible=irreversible,
+        strategic_objective=objective,
         max_uses=1,
         granted_by="founder-explicit-paypal-one-shot",
     )
