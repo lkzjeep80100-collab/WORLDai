@@ -23,6 +23,9 @@ echo
 python core-tools/tests/test_paypal_tools.py
 
 echo
+python core-tools/tests/test_paypal_receive_tools.py
+
+echo
 echo "======================================"
 echo " CORE TOOLS: ALL TESTS PASSED"
 echo "======================================"
