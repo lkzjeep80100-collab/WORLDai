@@ -135,6 +135,15 @@ class ToolExecutor:
         )
 
         permission = self.permissions.evaluate(request)
+        if (
+            permission.decision == PermissionDecision.ALLOW
+            and permission.permission_basis
+            not in {None, "canonical-low-risk-default"}
+        ):
+            if not self.permissions.consume_authorization(
+                permission.permission_basis
+            ):
+                permission = self.permissions.evaluate(request)
 
         if permission.decision == PermissionDecision.ASK:
             if self.runtime.lifecycle.state == CoreState.PLAN:
