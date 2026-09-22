@@ -66,11 +66,17 @@ class Authorization:
     account: str | None = None
     irreversible: bool = False
     strategic_objective: str | None = None
+    max_uses: int | None = None
 
     granted_by: str = "founder"
 
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     created_at: str = field(default_factory=utc_now)
+
+    def __post_init__(self) -> None:
+        if self.max_uses is not None:
+            if type(self.max_uses) is not int or self.max_uses < 1:
+                raise ValueError("max_uses must be a positive integer or None")
 
 
 @dataclass(frozen=True)
@@ -117,6 +123,11 @@ class PermissionEngine:
         if self.authorization_store is None:
             return False
         return self.authorization_store.revoke(authorization_id)
+
+    def consume_authorization(self, authorization_id: str) -> bool:
+        if self.authorization_store is None:
+            return False
+        return self.authorization_store.consume(authorization_id)
 
     def get_authorization(
         self,
