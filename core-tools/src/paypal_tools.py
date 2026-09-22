@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -14,6 +15,7 @@ try:
     from permissions import SensitiveDomain
 except ImportError:
     SensitiveDomain = None
+from paypal_receipts import PayPalReceipt, PayPalReceiptStore
 from registry import ToolDefinition, ToolRegistry
 from verification import VerificationResult
 
@@ -119,6 +121,8 @@ class PayPalPayoutClient:
             self.mode = "invalid"
         self.client_id = os.environ.get("CORE_PAYPAL_CLIENT_ID")
         self.client_secret = os.environ.get("CORE_PAYPAL_CLIENT_SECRET")
+        self.webhook_id = os.environ.get("CORE_PAYPAL_WEBHOOK_ID")
+        self.merchant_id = os.environ.get("CORE_PAYPAL_MERCHANT_ID")
     @property
     def base_url(self) -> str | None:
         if self.mode == "live":
@@ -138,6 +142,8 @@ class PayPalPayoutClient:
             "account": PAYPAL_ACCOUNT,
             "mode": self.mode,
             "configured": self.configured,
+            "webhook_configured": bool(self.webhook_id),
+            "merchant_id_configured": bool(self.merchant_id),
             "credentials_source": "environment" if self.configured else None,
         }
 
@@ -179,6 +185,162 @@ class PayPalPayoutClient:
         if not isinstance(token, str) or not token:
             raise PayPalBackendUnavailable("PayPal OAuth returned no access token")
         return token
+    def verify_webhook(
+        self,
+        headers: dict[str, Any],
+        raw_body: str,
+    ) -> dict[str, Any]:
+        if not self.configured:
+            raise PayPalBackendUnavailable(
+                "PayPal backend is not configured"
+            )
+        if not self.webhook_id:
+            raise PayPalBackendUnavailable(
+                "CORE_PAYPAL_WEBHOOK_ID is not configured"
+            )
+        if not isinstance(raw_body, str) or not raw_body.strip():
+            raise ValueError("raw_body must be the original webhook JSON text")
+        normalized = {
+            str(key).strip().lower(): str(value).strip()
+            for key, value in headers.items()
+        }
+        required = {
+            "paypal-transmission-id",
+            "paypal-transmission-time",
+            "paypal-cert-url",
+            "paypal-auth-algo",
+            "paypal-transmission-sig",
+        }
+        missing = sorted(required - set(normalized))
+        if missing:
+            raise ValueError(
+                f"missing PayPal webhook headers: {missing}"
+            )
+
+        transmitted_at = datetime.fromisoformat(
+            normalized["paypal-transmission-time"].replace("Z", "+00:00")
+        )
+        now = datetime.now(timezone.utc)
+        if transmitted_at.tzinfo is None:
+            transmitted_at = transmitted_at.replace(tzinfo=timezone.utc)
+        if abs((now - transmitted_at).total_seconds()) > 300:
+            raise ValueError("PayPal webhook transmission is outside 5-minute window")
+
+        try:
+            event = json.loads(raw_body)
+        except json.JSONDecodeError as exc:
+            raise ValueError("raw_body is not valid JSON") from exc
+        if not isinstance(event, dict):
+            raise ValueError("PayPal webhook event must be a JSON object")
+
+        verify_fields = [
+            ("transmission_id", normalized["paypal-transmission-id"]),
+            ("transmission_time", normalized["paypal-transmission-time"]),
+            ("cert_url", normalized["paypal-cert-url"]),
+            ("auth_algo", normalized["paypal-auth-algo"]),
+            ("transmission_sig", normalized["paypal-transmission-sig"]),
+            ("webhook_id", self.webhook_id),
+        ]
+        prefix = b"{" + b",".join(
+            (
+                json.dumps(key, separators=(",", ":")).encode("utf-8")
+                + b":"
+                + json.dumps(value, separators=(",", ":")).encode("utf-8")
+            )
+            for key, value in verify_fields
+        )
+        payload = (
+            prefix
+            + b',"webhook_event":'
+            + raw_body.encode("utf-8")
+            + b"}"
+        )
+        token = self._token()
+        request = Request(
+            f"{self.base_url}/v1/notifications/verify-webhook-signature",
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=20) as response:
+                verification = json.loads(
+                    response.read().decode("utf-8")
+                )
+        except HTTPError as exc:
+            raise RuntimeError(self._error_detail(exc)) from exc
+        except (URLError, TimeoutError) as exc:
+            raise RuntimeError(
+                f"PayPal webhook verification unavailable: {exc}"
+            ) from exc
+
+        verified = verification.get("verification_status") == "SUCCESS"
+        event_id = str(event.get("id") or "").strip()
+        event_type = str(event.get("event_type") or "").strip()
+        resource = event.get("resource")
+        if not isinstance(resource, dict):
+            resource = {}
+        payee = resource.get("payee")
+        if not isinstance(payee, dict):
+            payee = {}
+        payee_email = str(payee.get("email_address") or "").strip()
+        merchant_id = str(payee.get("merchant_id") or "").strip()
+        account_verified = (
+            payee_email.casefold() == PAYPAL_ACCOUNT.casefold()
+            or bool(
+                self.merchant_id
+                and merchant_id
+                and merchant_id == self.merchant_id
+            )
+        )
+
+        amount_data = resource.get("amount")
+        if not isinstance(amount_data, dict):
+            amount_data = {}
+        related = (
+            resource.get("supplementary_data") or {}
+        ).get("related_ids") or {}
+        state = "UNVERIFIED"
+        if verified and not account_verified:
+            state = "UNBOUND"
+        elif verified and account_verified:
+            if (
+                event_type == "PAYMENT.CAPTURE.COMPLETED"
+                and resource.get("status") == "COMPLETED"
+                and resource.get("final_capture") is not False
+            ):
+                state = "PAID"
+            elif event_type == "PAYMENT.CAPTURE.PENDING":
+                state = "PENDING"
+            elif event_type == "PAYMENT.CAPTURE.DENIED":
+                state = "DENIED"
+            else:
+                state = "VERIFIED_IGNORED"
+
+        return {
+            "command": "paypal-webhook-verify",
+            "service": PAYPAL_SERVICE,
+            "account": PAYPAL_ACCOUNT,
+            "mode": self.mode,
+            "verification_status": verification.get("verification_status"),
+            "verified": verified,
+            "account_verified": account_verified,
+            "event_id": event_id,
+            "event_type": event_type,
+            "state": state,
+            "capture_id": str(resource.get("id") or "") or None,
+            "order_id": str(related.get("order_id") or "") or None,
+            "amount": str(amount_data.get("value") or "") or None,
+            "currency": str(amount_data.get("currency_code") or "") or None,
+            "payee_email": payee_email or None,
+            "merchant_id": merchant_id or None,
+            "raw_event": event,
+        }
+
     def create_payment_link(
         self,
         args: dict[str, Any],
@@ -345,6 +507,7 @@ class PayPalPayoutClient:
 def register_paypal_tools(
     registry: ToolRegistry,
     client: PayPalPayoutClient | None = None,
+    receipt_store: PayPalReceiptStore | None = None,
 ) -> None:
     client = client or PayPalPayoutClient()
     def status_handler(args: dict[str, Any]) -> dict[str, Any]:
@@ -463,6 +626,133 @@ def register_paypal_tools(
             "service": PAYPAL_SERVICE,
             "account": PAYPAL_ACCOUNT,
             "permission_scope": "paypal-receive-link-read",
+        },
+    ))
+
+    def webhook_handler(args: dict[str, Any]) -> dict[str, Any]:
+        if set(args) != {"headers", "raw_body"}:
+            raise ValueError(
+                "finance.paypal.receive.webhook.verify requires "
+                "headers and raw_body"
+            )
+        if receipt_store is None:
+            raise RuntimeError("PayPal receipt store is not configured")
+        headers = args["headers"]
+        raw_body = args["raw_body"]
+        if not isinstance(headers, dict):
+            raise ValueError("headers must be an object")
+        result = client.verify_webhook(headers, raw_body)
+        saved = False
+        duplicate = False
+        if result.get("verified") is True and result.get("event_id"):
+            event_id = result["event_id"]
+            existing = receipt_store.get(event_id)
+            receipt = PayPalReceipt(
+                event_id=event_id,
+                event_type=result.get("event_type") or "",
+                state=result.get("state") or "VERIFIED_IGNORED",
+                capture_id=result.get("capture_id"),
+                order_id=result.get("order_id"),
+                amount=result.get("amount"),
+                currency=result.get("currency"),
+                payee_email=result.get("payee_email"),
+                merchant_id=result.get("merchant_id"),
+                verified=True,
+                raw_event=result.get("raw_event") or {},
+            )
+            receipt_store.save(receipt)
+            saved = True
+            duplicate = existing is not None
+        result["receipt_saved"] = saved
+        result["duplicate"] = duplicate
+        return result
+
+    def webhook_verifier(args, result) -> VerificationResult:
+        ok = (
+            isinstance(result, dict)
+            and result.get("command") == "paypal-webhook-verify"
+            and result.get("service") == PAYPAL_SERVICE
+            and result.get("account") == PAYPAL_ACCOUNT
+            and isinstance(result.get("verified"), bool)
+            and result.get("state") in {
+                "UNVERIFIED",
+                "UNBOUND",
+                "PAID",
+                "PENDING",
+                "DENIED",
+                "VERIFIED_IGNORED",
+            }
+        )
+        return VerificationResult(
+            ok,
+            (
+                "PayPal webhook verification result is structurally valid"
+                if ok
+                else "PayPal webhook verification result is invalid"
+            ),
+        )
+
+    registry.register(ToolDefinition(
+        name="finance.paypal.receive.webhook.verify",
+        description=(
+            "Verify one raw PayPal webhook with PayPal and persist an "
+            "idempotent receipt only after successful verification."
+        ),
+        risk=RiskLevel.REVERSIBLE,
+        affected_systems=("PayPal", "incoming payments", "local receipt state"),
+        handler=webhook_handler,
+        verifier=webhook_verifier,
+        permission_context=lambda args: {
+            "service": PAYPAL_SERVICE,
+            "account": PAYPAL_ACCOUNT,
+            "permission_scope": "paypal-receive-webhook-verify",
+        },
+    ))
+
+    def receipt_get_handler(args: dict[str, Any]) -> dict[str, Any]:
+        if set(args) != {"event_id"}:
+            raise ValueError(
+                "finance.paypal.receive.receipt.get requires only event_id"
+            )
+        if receipt_store is None:
+            raise RuntimeError("PayPal receipt store is not configured")
+        event_id = str(args["event_id"]).strip()
+        receipt = receipt_store.get(event_id)
+        return {
+            "command": "paypal-receipt-get",
+            "service": PAYPAL_SERVICE,
+            "account": PAYPAL_ACCOUNT,
+            "event_id": event_id,
+            "found": receipt is not None,
+            "receipt": receipt,
+        }
+
+    def receipt_get_verifier(args, result) -> VerificationResult:
+        ok = (
+            isinstance(result, dict)
+            and result.get("command") == "paypal-receipt-get"
+            and result.get("service") == PAYPAL_SERVICE
+            and result.get("account") == PAYPAL_ACCOUNT
+            and isinstance(result.get("found"), bool)
+        )
+        return VerificationResult(
+            ok,
+            "PayPal receipt lookup verified" if ok else "PayPal receipt lookup invalid",
+        )
+
+    registry.register(ToolDefinition(
+        name="finance.paypal.receive.receipt.get",
+        description=(
+            "Read one locally persisted verified PayPal receipt by event id."
+        ),
+        risk=RiskLevel.OBSERVATION,
+        affected_systems=("PayPal", "incoming payments", "local receipt state"),
+        handler=receipt_get_handler,
+        verifier=receipt_get_verifier,
+        permission_context=lambda args: {
+            "service": PAYPAL_SERVICE,
+            "account": PAYPAL_ACCOUNT,
+            "permission_scope": "paypal-receive-receipt-read",
         },
     ))
 
