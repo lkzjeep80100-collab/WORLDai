@@ -30,6 +30,7 @@ class StoredAuthorization:
     signed: SignedAuthorization
     revoked: bool = False
     revoked_at: str | None = None
+    use_count: int = 0
 
 
 class SignedAuthorizationStore:
@@ -73,6 +74,19 @@ class SignedAuthorizationStore:
                             f"invalid authorization signature at line {line_no}"
                         )
                     self._entries[signed.authorization.id] = StoredAuthorization(signed=signed)
+                elif event_type == "CONSUME":
+                    authorization_id = event.get("authorization_id")
+                    current = self._entries.get(authorization_id)
+                    if current is None:
+                        raise AuthorizationTamperError(
+                            f"consume references unknown authorization at line {line_no}"
+                        )
+                    self._entries[authorization_id] = StoredAuthorization(
+                        signed=current.signed,
+                        revoked=current.revoked,
+                        revoked_at=current.revoked_at,
+                        use_count=current.use_count + 1,
+                    )
                 elif event_type == "REVOKE":
                     authorization_id = event.get("authorization_id")
                     current = self._entries.get(authorization_id)
@@ -84,6 +98,7 @@ class SignedAuthorizationStore:
                         signed=current.signed,
                         revoked=True,
                         revoked_at=event.get("revoked_at"),
+                        use_count=current.use_count,
                     )
                 else:
                     raise AuthorizationTamperError(
@@ -121,11 +136,42 @@ class SignedAuthorizationStore:
             signed=current.signed,
             revoked=True,
             revoked_at=revoked_at,
+            use_count=current.use_count,
         )
         return True
 
     def get(self, authorization_id: str) -> StoredAuthorization | None:
         return self._entries.get(authorization_id)
+
+    def list_ids(self) -> tuple[str, ...]:
+        return tuple(sorted(self._entries))
+
+    def consume(self, authorization_id: str, *, now: datetime | None = None) -> bool:
+        current = self._entries.get(authorization_id)
+        if current is None or current.revoked:
+            return False
+        signed = current.signed
+        if not self.authority.verify(signed):
+            raise AuthorizationTamperError("authorization signature verification failed")
+        now = now or datetime.now(timezone.utc)
+        if signed.expires_at is not None and parse_time(signed.expires_at) <= now:
+            return False
+        max_uses = signed.authorization.max_uses
+        if max_uses is not None and current.use_count >= max_uses:
+            return False
+        consumed_at = utc_now()
+        self._append({
+            "type": "CONSUME",
+            "authorization_id": authorization_id,
+            "consumed_at": consumed_at,
+        })
+        self._entries[authorization_id] = StoredAuthorization(
+            signed=signed,
+            revoked=current.revoked,
+            revoked_at=current.revoked_at,
+            use_count=current.use_count + 1,
+        )
+        return True
 
     def active_authorizations(self, *, now: datetime | None = None) -> tuple[Authorization, ...]:
         now = now or datetime.now(timezone.utc)
@@ -138,6 +184,9 @@ class SignedAuthorizationStore:
             if not self.authority.verify(signed):
                 raise AuthorizationTamperError("authorization signature verification failed")
             if signed.expires_at is not None and parse_time(signed.expires_at) <= now:
+                continue
+            max_uses = signed.authorization.max_uses
+            if max_uses is not None and entry.use_count >= max_uses:
                 continue
             active.append(signed.authorization)
 

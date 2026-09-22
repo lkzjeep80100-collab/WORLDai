@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+import argparse
+import json
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "core-permissions" / "src"))
+
+from authority import AuthorizationAuthority
+from authorization_store import SignedAuthorizationStore
+from permissions import Authorization, RiskLevel
+
+
+PAYPAL_ACCOUNT = "loveluna8069@gmail.com"
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def normalize_amount(value: str) -> str:
+    try:
+        amount = Decimal(value)
+    except InvalidOperation as exc:
+        raise ValueError("amount must be a decimal number") from exc
+    if not amount.is_finite() or amount <= 0:
+        raise ValueError("amount must be greater than zero")
+    if amount.as_tuple().exponent < -2:
+        raise ValueError("amount supports at most two decimals")
+    return f"{amount.quantize(Decimal('0.01')):.2f} EUR"
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        description="Create one exact one-shot CORE PayPal payout grant"
+    )
+    parser.add_argument("--amount", required=True)
+    parser.add_argument("--destination", required=True)
+    parser.add_argument(
+        "--mode",
+        choices=("sandbox", "live"),
+        required=True,
+    )
+    parser.add_argument(
+        "--duration-minutes",
+        type=int,
+        default=10,
+    )
+    args = parser.parse_args(argv[1:])
+
+    if not 1 <= args.duration_minutes <= 15:
+        parser.error("duration-minutes must be between 1 and 15")
+    destination = args.destination.strip()
+    if not EMAIL_RE.fullmatch(destination):
+        parser.error("destination must be a valid email")
+
+    try:
+        amount = normalize_amount(args.amount)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    authority = AuthorizationAuthority.open_or_create(
+        ROOT / "core-permissions" / "state" / "founder.authority.key"
+    )
+    store = SignedAuthorizationStore(
+        ROOT / "core-permissions" / "data" / "authorizations.jsonl",
+        authority=authority,
+    )
+    authorization = Authorization(
+        action="finance.paypal.payout",
+        actor="CORE",
+        max_risk=RiskLevel.SENSITIVE,
+        amount=amount,
+        destination=destination,
+        service="paypal",
+        permission_scope=f"paypal-{args.mode}-payout",
+        account=PAYPAL_ACCOUNT,
+        irreversible=True,
+        strategic_objective="authorized-paypal-financial-operation",
+        max_uses=1,
+        granted_by="founder-explicit-paypal-one-shot",
+    )
+    expires_at = (
+        datetime.now(timezone.utc)
+        + timedelta(minutes=args.duration_minutes)
+    ).isoformat()
+    authorization_id = store.install(
+        authority.issue(
+            authorization,
+            expires_at=expires_at,
+        )
+    )
+    print(json.dumps({
+        "authorization_id": authorization_id,
+        "action": authorization.action,
+        "amount": authorization.amount,
+        "destination": authorization.destination,
+        "service": authorization.service,
+        "account": authorization.account,
+        "permission_scope": authorization.permission_scope,
+        "irreversible": authorization.irreversible,
+        "max_uses": authorization.max_uses,
+        "expires_at": expires_at,
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
