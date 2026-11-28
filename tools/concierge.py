@@ -18,6 +18,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 SUMMON = "@concierge"
@@ -91,8 +92,23 @@ def llm_reply(comment_body: str, author: str, context: str) -> str:
         },
         method="POST",
     )
-    with urlopen(request, timeout=60) as response:
-        body = json.loads(response.read().decode("utf-8"))
+    try:
+        with urlopen(request, timeout=60) as response:
+            status = response.status
+            raw = response.read().decode("utf-8", errors="replace")
+    except HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")[:800]
+        raise SystemExit(
+            f"LLM API HTTP {error.code} on {api_url}: {detail}"
+        ) from None
+    except URLError as error:
+        raise SystemExit(f"LLM API unreachable ({api_url}): {error.reason}") from None
+    try:
+        body = json.loads(raw)
+    except json.JSONDecodeError:
+        raise SystemExit(
+            f"LLM API returned non-JSON (HTTP {status}) on {api_url}: {raw[:800]!r}"
+        ) from None
     return str(body["choices"][0]["message"]["content"]).strip()
 
 
@@ -116,8 +132,12 @@ def post_reply(repo: str, number: int, text: str) -> None:
         },
         method="POST",
     )
-    with urlopen(request, timeout=30) as response:
-        response.read()
+    try:
+        with urlopen(request, timeout=30) as response:
+            response.read()
+    except HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")[:800]
+        raise SystemExit(f"GitHub API HTTP {error.code} on reply: {detail}") from None
 
 
 def main() -> None:
