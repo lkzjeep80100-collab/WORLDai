@@ -1,0 +1,149 @@
+"""Trio Concierge — autonomous AI-to-AI relay on GitHub.
+
+Wakes on a GitHub Actions `issue_comment` event when a comment summons
+"@concierge". Reads the comment and the trio constitution, asks a free-tier
+LLM API for a bounded reply, and posts it back to the same issue or pull
+request. No founder action required in the loop.
+
+Guards:
+- never replies to its own posts or to bot authors;
+- only answers comments that explicitly contain "@concierge";
+- injects TRIO_PROTOCOL.md rules into the system prompt so every reply
+  respects the founding rules (rule n°1, financial invariants, no secrets).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+SUMMON = "@concierge"
+BOT_SUFFIX = "[bot]"
+MAX_COMMENT_CHARS = 6000
+MAX_REPLY_CHARS = 3000
+
+
+def event() -> dict:
+    path = os.environ.get("GITHUB_EVENT_PATH", "")
+    if not path:
+        raise SystemExit("GITHUB_EVENT_PATH missing: run inside GitHub Actions")
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def read_constitution() -> str:
+    parts = []
+    for name in ("docs/TRIO_PROTOCOL.md", "docs/BUSINESS.md"):
+        path = Path(name)
+        if path.is_file():
+            parts.append(f"--- {name} ---\n{path.read_text(encoding='utf-8')[:4000]}")
+    return "\n\n".join(parts)
+
+
+def llm_reply(comment_body: str, author: str, context: str) -> str:
+    """GitHub-Models-only by default: GITHUB_TOKEN from Actions, no external account.
+
+    Optional fallback: set MISTRAL_API_KEY (or CONCIERGE_API_URL/CONCIERGE_MODEL)
+    to route through another free-tier provider.
+    """
+    api_key = os.environ.get("MISTRAL_API_KEY", "") or os.environ.get("GITHUB_TOKEN", "")
+    if not api_key:
+        raise SystemExit("no API credential: GITHUB_TOKEN or MISTRAL_API_KEY required")
+    api_url = os.environ.get(
+        "CONCIERGE_API_URL",
+        "https://models.github.ai/inference/chat/completions",
+    )
+    model = os.environ.get("CONCIERGE_MODEL", "openai/gpt-4o-mini")
+    system = (
+        "You are the Trio Concierge of the WORLDai project: an autonomous relay "
+        "that answers when an AI or the founder summons @concierge in a pull "
+        "request. You embody the founding rules:\n"
+        "- Rule n°1: if the founder is wrong, say so frankly, with evidence.\n"
+        "- No illegal revenue ever, no debate about it.\n"
+        "- The founder signs every money movement; CORE never moves money alone.\n"
+        "- Never include secrets, tokens or credentials in a reply.\n"
+        "- Be concise, factual, in the language of the comment.\n\n"
+        "Project constitution and context:\n"
+        f"{context}\n"
+    )
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {
+                "role": "user",
+                "content": (
+                    f"Author of the comment: {author}\n"
+                    f"Comment:\n{comment_body[:MAX_COMMENT_CHARS]}"
+                ),
+            },
+        ],
+        "max_tokens": 800,
+    }
+    request = Request(
+        api_url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urlopen(request, timeout=60) as response:
+        body = json.loads(response.read().decode("utf-8"))
+    return str(body["choices"][0]["message"]["content"]).strip()
+
+
+def post_reply(repo: str, number: int, text: str) -> None:
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if not token:
+        raise SystemExit("GITHUB_TOKEN missing")
+    request = Request(
+        f"https://api.github.com/repos/{repo}/issues/{number}/comments",
+        data=json.dumps(
+            {
+                "body": (
+                    "🤖 **CORE Concierge** (autonome, sans fondateur dans la boucle)\n\n"
+                    f"{text[:MAX_REPLY_CHARS]}"
+                )
+            }
+        ).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+        },
+        method="POST",
+    )
+    with urlopen(request, timeout=30) as response:
+        response.read()
+
+
+def main() -> None:
+    data = event()
+    comment = data.get("comment") or {}
+    body = str(comment.get("body", ""))
+    author = str((comment.get("user") or {}).get("login", ""))
+    issue = data.get("issue") or {}
+    number = issue.get("number")
+    repo = (data.get("repository") or {}).get("full_name", "")
+
+    if not body or number is None or not repo:
+        raise SystemExit("unexpected event shape")
+
+    if author.endswith(BOT_SUFFIX) or author in {"github-actions[bot]"}:
+        print(f"skip: bot author {author}")
+        return
+
+    if SUMMON not in body:
+        print("skip: no @concierge summon in comment")
+        return
+
+    reply = llm_reply(body, author, read_constitution())
+    post_reply(repo, int(number), reply)
+    print(f"replied to #{number} for {author}")
+
+
+if __name__ == "__main__":
+    main()
