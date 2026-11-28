@@ -41,3 +41,7 @@ core-android/state/
 
 # CORE persistent runtime task state
 core-runtime/state/
+
+# CORE PayPal receipts / financial state
+# Contains payee emails, amounts and capture IDs: never commit.
+core-tools/state/

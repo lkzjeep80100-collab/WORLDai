@@ -16,19 +16,19 @@
     "visuals/core_reference_03.png"
   ],
   "files": [
-    "00_README_FIRST.md",
+    "docs/canonical-spec/00_README_FIRST.md",
     "01_CORE_IDENTITY.md",
     "02_CORE_PERSONALITY.md",
     "03_CORE_MISSION.md",
     "04_CORE_AUTONOMY_PERMISSIONS.md",
-    "05_CORE_ARCHITECTURE.md",
-    "06_CORE_MEMORY.md",
-    "07_CORE_MEMORY_SCHEMA.json",
-    "08_CORE_SECURITY.md",
+    "docs/canonical-spec/05_CORE_ARCHITECTURE.md",
+    "docs/canonical-spec/06_CORE_MEMORY.md",
+    "docs/canonical-spec/07_CORE_MEMORY_SCHEMA.json",
+    "docs/canonical-spec/08_CORE_SECURITY.md",
     "09_CORE_VISUAL_IDENTITY.md",
     "10_CORE_HISTORY.md",
     "11_CORE_UNKNOWNS.md",
-    "12_CORE_RECOVERY_PROTOCOL.md",
+    "docs/canonical-spec/12_CORE_RECOVERY_PROTOCOL.md",
     "13_CORE_MASTER_PROMPT.md"
   ]
 }
