@@ -43,13 +43,19 @@ def read_constitution() -> str:
 
 
 def llm_reply(comment_body: str, author: str, context: str) -> str:
-    api_key = os.environ.get("MISTRAL_API_KEY", "")
+    """GitHub-Models-only by default: GITHUB_TOKEN from Actions, no external account.
+
+    Optional fallback: set MISTRAL_API_KEY (or CONCIERGE_API_URL/CONCIERGE_MODEL)
+    to route through another free-tier provider.
+    """
+    api_key = os.environ.get("MISTRAL_API_KEY", "") or os.environ.get("GITHUB_TOKEN", "")
     if not api_key:
-        raise SystemExit("MISTRAL_API_KEY secret missing: add it in repo settings")
+        raise SystemExit("no API credential: GITHUB_TOKEN or MISTRAL_API_KEY required")
     api_url = os.environ.get(
-        "CONCIERGE_API_URL", "https://api.mistral.ai/v1/chat/completions"
+        "CONCIERGE_API_URL",
+        "https://models.github.ai/inference/chat/completions",
     )
-    model = os.environ.get("CONCIERGE_MODEL", "mistral-small-latest")
+    model = os.environ.get("CONCIERGE_MODEL", "openai/gpt-4o-mini")
     system = (
         "You are the Trio Concierge of the WORLDai project: an autonomous relay "
         "that answers when an AI or the founder summons @concierge in a pull "
