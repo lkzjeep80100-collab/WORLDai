@@ -35,6 +35,9 @@ echo
 python core-tools/tests/test_paypal_webhook_server.py
 
 echo
+python core-tools/tests/test_paypal_payout_cap.py
+
+echo
 echo "======================================"
 echo " CORE TOOLS: ALL TESTS PASSED"
 echo "======================================"

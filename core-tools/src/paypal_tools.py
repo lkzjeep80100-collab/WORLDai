@@ -550,8 +550,26 @@ class PayPalPayoutClient:
             "active": result.get("status") == "ACTIVE",
         }
 
+    def founder_payout_cap(self) -> Decimal | None:
+        raw = os.environ.get("CORE_PAYPAL_MAX_PAYOUT")
+        if raw is None or not raw.strip():
+            return None
+        try:
+            cap = Decimal(raw.strip())
+        except InvalidOperation as exc:
+            raise ValueError("CORE_PAYPAL_MAX_PAYOUT must be a decimal number") from exc
+        if not cap.is_finite() or cap <= 0:
+            raise ValueError("CORE_PAYPAL_MAX_PAYOUT must be greater than zero")
+        return cap
+
     def create_payout(self, args: dict[str, Any]) -> dict[str, Any]:
         item = _validate_payout_args(args)
+        cap = self.founder_payout_cap()
+        if cap is not None and Decimal(item["amount"]) > cap:
+            raise ValueError(
+                f"payout amount {item['amount']} {item['currency']} exceeds founder "
+                f"cap {cap:.2f} {item['currency']} (CORE_PAYPAL_MAX_PAYOUT)"
+            )
         token = self._token()
         payload = {
             "sender_batch_header": {
