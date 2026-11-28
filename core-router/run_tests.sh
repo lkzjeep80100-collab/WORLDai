@@ -14,6 +14,8 @@ echo
 python core-router/tests/test_router.py
 echo
 python core-router/tests/test_planner.py
+echo
+python core-router/tests/test_llm_router.py
 
 echo
 echo "======================================"
