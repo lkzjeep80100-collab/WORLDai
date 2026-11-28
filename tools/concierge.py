@@ -27,7 +27,7 @@ MAX_COMMENT_CHARS = 6000
 MAX_REPLY_CHARS = 3000
 
 MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions"
-MISTRAL_MODEL = "mistral-small-latest"
+MISTRAL_MODEL = "open-mistral-nemo"
 GITHUB_MODELS_URL = "https://models.github.ai/inference/chat/completions"
 GITHUB_MODELS_MODEL = "openai/gpt-4o-mini"
 
@@ -35,10 +35,12 @@ GITHUB_MODELS_MODEL = "openai/gpt-4o-mini"
 def provider_config() -> tuple[str, str, str]:
     """Pick (api_url, model, key) from the environment.
 
-    MISTRAL_API_KEY routes to Mistral's free-tier API. GITHUB_TOKEN routes to
-    GitHub Models, which no longer performs inference with the built-in
-    Actions token (HTTP 200 + text/plain body) — kept only as an explicit
-    fallback for a PAT with models access via CONCIERGE_API_URL.
+    MISTRAL_API_KEY routes to Mistral's free-tier API. Free keys cannot call
+    mistral-small/large — the default is a verified free model (nemo);
+    override with CONCIERGE_MODEL. GITHUB_TOKEN routes to GitHub Models,
+    which no longer performs inference with the built-in Actions token
+    (HTTP 200 + text/plain body) — kept only as an explicit fallback for a
+    PAT with models access via CONCIERGE_API_URL.
     """
     mistral_key = os.environ.get("MISTRAL_API_KEY", "")
     if mistral_key:
