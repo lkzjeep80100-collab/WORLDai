@@ -93,7 +93,7 @@ with __import__("tempfile").TemporaryDirectory() as tmp:
     manifest["files"] = ["05_CORE_ARCHITECTURE.md", "06_CORE_MEMORY.md"]
     (canonical / "CORE_MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
 
-    ok, lines, _ = check_identity(canonical)
+    ok, lines, _ = check_identity(canonical, repo_root=tmp)
     check("manifest-listed absent files are warnings, not failures", ok is True)
     check("absent listed files are named", any("05_CORE_ARCHITECTURE.md" in l and l.startswith("WARNING") for l in lines))
 
@@ -113,3 +113,46 @@ if failures:
     print(f"CORE IDENTITY TESTS: {len(failures)} FAILED")
     sys.exit(1)
 print("CORE IDENTITY: ALL TESTS PASSED")
+
+from verify import resolve_manifest_entry
+
+with __import__("tempfile").TemporaryDirectory() as tmp:
+    tmp = Path(tmp)
+    repo = tmp / "repo"
+    canonical = make_canonical(repo / "core-identity")
+    spec = repo / "docs" / "canonical-spec"
+    spec.mkdir(parents=True)
+    (spec / "08_CORE_SECURITY.md").write_text("security\n", encoding="utf-8")
+
+    resolved = resolve_manifest_entry("docs/canonical-spec/08_CORE_SECURITY.md",
+                                      canonical, repo)
+    check("manifest path with directory resolves from repo root",
+          resolved is not None and resolved.is_file(),
+          detail=str(resolved))
+
+    bare = resolve_manifest_entry("01_CORE_IDENTITY.md", canonical, repo)
+    check("bare manifest name resolves inside snapshot",
+          bare is not None and bare.is_file(), detail=str(bare))
+
+    check("parent escape is rejected",
+          resolve_manifest_entry("../outside.md", canonical, repo) is None)
+
+    check("absolute path is rejected",
+          resolve_manifest_entry(str(tmp / "evil.md"), canonical, repo) is None)
+
+    deep = resolve_manifest_entry("docs/../../evil.md", canonical, repo)
+    check("nested traversal is rejected", deep is None)
+
+    manifest = json.loads((canonical / "CORE_MANIFEST.json").read_text(encoding="utf-8"))
+    manifest["files"] = ["docs/canonical-spec/08_CORE_SECURITY.md", "01_CORE_IDENTITY.md"]
+    (canonical / "CORE_MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+    ok, lines, _ = check_identity(canonical, repo_root=repo)
+    check("repo-root manifest entries verified without warning", ok is True
+          and not any(l.startswith("WARNING") for l in lines),
+          detail="\n".join(l for l in lines if "WARNING" in l or "UNSAFE" in l))
+
+    manifest["files"] = ["../escape.md"]
+    (canonical / "CORE_MANIFEST.json").write_text(json.dumps(manifest), encoding="utf-8")
+    ok, lines, _ = check_identity(canonical, repo_root=repo)
+    check("escaping manifest entry fails the check", ok is False
+          and any(l.startswith("UNSAFE") for l in lines))

@@ -1,11 +1,13 @@
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import argparse
 import hashlib
 import json
+import os
 import sys
 
 ROOT = Path(__file__).resolve().parent
 CANONICAL = ROOT / "canonical"
+REPO_ROOT = ROOT.parent
 BASELINE = ROOT / "canonical.sha256"
 
 required = [
@@ -39,7 +41,30 @@ def load_baseline(baseline_path):
     return baseline
 
 
-def check_identity(canonical_dir, baseline_path=None):
+def resolve_manifest_entry(entry, canonical_dir=None, repo_root=None):
+    """Resolve a manifest entry to a path.
+
+    Bare names refer to the identity snapshot in canonical/. Entries with a
+    directory part refer to repository-root-relative source files. Returns
+    None for unsafe paths (absolute, or escaping the repository root).
+    """
+    canonical_dir = canonical_dir or CANONICAL
+    repo_root = (repo_root or REPO_ROOT).resolve()
+    posix = PurePosixPath(entry)
+    if posix.is_absolute() or ".." in posix.parts:
+        return None
+    if "/" in entry:
+        resolved = (repo_root / posix).resolve()
+    else:
+        resolved = (Path(canonical_dir) / posix).resolve()
+    try:
+        resolved.relative_to(repo_root)
+    except ValueError:
+        return None
+    return resolved
+
+
+def check_identity(canonical_dir, baseline_path=None, repo_root=None):
     """Integrity check of the canonical identity directory.
 
     Returns (ok, lines, current_hashes). Failure covers: missing required
@@ -84,9 +109,12 @@ def check_identity(canonical_dir, baseline_path=None):
             lines.append("Status : " + str(manifest.get("status", "UNKNOWN")))
 
             listed = manifest.get("files", [])
-            on_disk = {p.name for p in canonical_dir.iterdir() if p.is_file()}
             for name in listed:
-                if name not in on_disk:
+                resolved = resolve_manifest_entry(name, canonical_dir, repo_root)
+                if resolved is None:
+                    lines.append(f"UNSAFE   manifest path escapes repository: {name}")
+                    failed = True
+                elif not resolved.is_file():
                     lines.append(f"WARNING  listed in manifest but absent: {name}")
         except Exception as exc:
             lines.append(f"INVALID MANIFEST: {exc}")
@@ -99,6 +127,10 @@ def check_identity(canonical_dir, baseline_path=None):
         lines.append("CORE IDENTITY: PRESENT (no baseline, tamper detection inactive)")
     else:
         lines.append("CORE IDENTITY: PRESENT")
+        lines.append("NOTE: the baseline detects accidental corruption, not a")
+        lines.append("determined attacker who can rewrite it together with the files.")
+        lines.append("A hardware-backed root of trust (Android Keystore) is the planned")
+        lines.append("evolution for a real trust anchor.")
 
     return (not failed), lines, hashes
 
