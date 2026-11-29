@@ -45,6 +45,9 @@ jobs:
       - name: Test CORE Bridge
         run: bash core-bridge/run_tests.sh
 
+      - name: Test CORE ACP adapter
+        run: bash core-acp/run_tests.sh
+
       - name: Test Android UI Bridge
         run: bash core-android/run_tests.sh
 
