@@ -19,6 +19,7 @@ This file is operational documentation. It is **not** a canonical identity docum
 | Brain Router | PASS (v0.2) | Deterministic single-step routing plus adaptive Android observation and bounded visible-node screen interaction; unsupported intents do not invent actions |
 | Orchestration Loop | PASS (v0.2) | Single-step cycle plus multi-step goal → plan → several tools → verify each → synthesize → persistent result memory → listen |
 | CORE Bridge | PASS (v0.1) | Authenticated loopback HTTP transport; Level 0-2 RPC reaches the Permission Engine, while Level 3-4 stays bridge-blocked |
+| CORE ACP Adapter | PASS (v0.1) | ACP agent over NDJSON stdio (`core-acp/`), BridgeService client with no privileges; honest PERMISSION_REQUIRED/DENIED reporting; hermes.nvim-compatible client surface plus sample Neovim glue (`core-acp/clients/hermes.lua`) |
 | Android UI Bridge | PASS (v0.1.1) | Native AccessibilityService live-validated; sticky specialUse foreground keep-alive, five-second bridge watchdog, reboot/update receiver and stable signing are built, installed and background-live-verified |
 | Persistent Task Runtime | PASS (v0.2) | Durable mission/task journal, interrupted-task recovery, WAITING_PERMISSION persistence, adaptive Android observation plus verified visible-node tap workflows, and active Termux daemon heartbeat validated |
 

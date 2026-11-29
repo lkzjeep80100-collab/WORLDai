@@ -62,12 +62,13 @@ founder decide what becomes reality.
 
 | # | Task | Owner | Status |
 |---|---|---|---|
-| 1 | Wire `OllamaBrain` into `CoreLoop` (opt-in `CORE_LLM_BRAIN=1`) | Vibe Code | **PR #26 (open draft)** |
-| 2 | Wire `OllamaWorkflowPlanner` into `MultiStepLoop` (opt-in `CORE_LLM_PLANNER=1`) | Vibe Code | **PR #26 (same branch)** |
+| 1 | Wire `OllamaBrain` into `CoreLoop` (opt-in `CORE_LLM_BRAIN=1`) | Vibe Code | **merged** |
+| 2 | Wire `OllamaWorkflowPlanner` into `MultiStepLoop` (opt-in `CORE_LLM_PLANNER=1`) | Vibe Code | **merged** |
 | 3 | Model selection: Nemotron 3.5 Bolt (E4B phone / 74B PC) via Ollama or llama.cpp | Perplexity + Loci | open |
 | 4 | Red-team PR #26: find a bypass of the permission engine | ChatGPT | open |
 | 5 | On-device validation: Bolt E4B in Termux, RAM/latency report | Loci + founder | open |
-| 6 | `core-acp/`: ACP stdio adapter so hermes.nvim can talk to CORE | Vibe Code | in review |
+| 6 | `core-acp/`: ACP stdio adapter so hermes.nvim can talk to CORE | Vibe Code | **merged** |
+| 6b | Neovim glue (`core-acp/clients/hermes.lua`): chat buffer + permission-choice relay | Vibe Code | in review |
 | 7 | Voice: local STT/TTS organs | — | queued (Phase 3) |
 
 Roadmap phases and acceptance criteria live in the crew discussion and PR
