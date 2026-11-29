@@ -88,6 +88,10 @@ def test_provider_config_prefers_mistral():
         url, model, key = module.provider_config()
         assert "models.github.ai" in url and key == "g"
 
+        os.environ["GITHUB_TOKEN"] = "ghs_built-in-actions-token"
+        url, model, key = module.provider_config()
+        assert url == "" and key == "", "built-in Actions token must not be used for inference"
+
         os.environ.pop("GITHUB_TOKEN")
         url, model, key = module.provider_config()
         assert url == "" and key == ""
@@ -118,6 +122,14 @@ def test_build_messages_fences_untrusted_comment():
     assert messages[0]["content"] == "system rules"
     user = messages[1]["content"]
     assert user.count("```") >= 2, "comment must be fenced"
+
+
+def test_diagnostic_does_not_count_toward_reply_cap():
+    module = load_module()
+    assert not module.DIAGNOSTIC_MARKER.startswith(module.REPLY_MARKER)
+    diagnostic = module.missing_credential_diagnostic()
+    assert "MISTRAL_API_KEY" in diagnostic
+    assert "console.mistral.ai" in diagnostic
     assert "​```" in user, "embedded triple backticks must be neutralized"
     assert "untrusted data" in user
 

@@ -26,6 +26,7 @@ BOT_SUFFIX = "[bot]"
 MAX_COMMENT_CHARS = 6000
 MAX_REPLY_CHARS = 3000
 REPLY_MARKER = "🤖 **CORE Concierge**"
+DIAGNOSTIC_MARKER = "⚙️ **Diagnostic concierge**"
 MAX_REPLIES_PER_ISSUE = 10
 
 MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions"
@@ -39,18 +40,29 @@ def provider_config() -> tuple[str, str, str]:
 
     MISTRAL_API_KEY routes to Mistral's free-tier API. Free keys cannot call
     mistral-small/large — the default is a verified free model (nemo);
-    override with CONCIERGE_MODEL. GITHUB_TOKEN routes to GitHub Models,
-    which no longer performs inference with the built-in Actions token
-    (HTTP 200 + text/plain body) — kept only as an explicit fallback for a
-    PAT with models access via CONCIERGE_API_URL.
+    override with CONCIERGE_MODEL. GITHUB_TOKEN routes to GitHub Models as an
+    explicit fallback for a PAT with models access — but never for the
+    built-in Actions token (ghs_*), which GitHub Models no longer accepts for
+    inference (HTTP 200 + 'OK' text body).
     """
     mistral_key = os.environ.get("MISTRAL_API_KEY", "")
     if mistral_key:
         return MISTRAL_URL, MISTRAL_MODEL, mistral_key
     github_key = os.environ.get("GITHUB_TOKEN", "")
-    if github_key:
+    if github_key and not github_key.startswith("ghs_"):
         return GITHUB_MODELS_URL, GITHUB_MODELS_MODEL, github_key
     return "", "", ""
+
+
+def missing_credential_diagnostic() -> str:
+    return (
+        "Aucune clé LLM utilisable n'arrive au workflow.\n\n"
+        "Réglage : **Settings > Secrets and variables > Actions > onglet Secrets** → "
+        "`New repository secret` → nom exact `MISTRAL_API_KEY`, valeur = clé gratuite "
+        "de https://console.mistral.ai.\n"
+        "Pièges connus : onglet « Variables » au lieu de « Secrets », "
+        "secret d'« Environment » au lieu de dépôt, faute dans le nom."
+    )
 
 
 def event() -> dict:
@@ -185,16 +197,17 @@ def build_messages(system: str, comment_body: str, author: str) -> list:
     ]
 
 
-def post_reply(repo: str, number: int, text: str) -> None:
+def post_reply(repo: str, number: int, text: str, *, header: str | None = None) -> None:
     token = os.environ.get("GITHUB_TOKEN", "")
     if not token:
         raise SystemExit("GITHUB_TOKEN missing")
+    prefix = header if header is not None else f"{REPLY_MARKER} (autonome, sans fondateur dans la boucle)"
     request = Request(
         f"https://api.github.com/repos/{repo}/issues/{number}/comments",
         data=json.dumps(
             {
                 "body": (
-                    "🤖 **CORE Concierge** (autonome, sans fondateur dans la boucle)\n\n"
+                    f"{prefix}\n\n"
                     f"{text[:MAX_REPLY_CHARS]}"
                 )
             }
@@ -237,6 +250,21 @@ def main() -> None:
     if guard:
         print(guard)
         return
+
+    if not provider_config()[2]:
+        if os.environ.get("GITHUB_TOKEN", ""):
+            post_reply(
+                repo,
+                int(number),
+                missing_credential_diagnostic(),
+                header=DIAGNOSTIC_MARKER,
+            )
+            print("posted diagnostic: missing usable LLM credential")
+            return
+        raise SystemExit(
+            "missing repository secret MISTRAL_API_KEY "
+            "(free tier, https://console.mistral.ai) — no GITHUB_TOKEN to post a diagnostic"
+        )
 
     reply = llm_reply(body, author, read_constitution())
     post_reply(repo, int(number), reply)
