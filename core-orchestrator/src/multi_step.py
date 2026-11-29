@@ -62,6 +62,7 @@ class MultiStepLoop:
         memory_storage: MemoryStorage,
         journal_store: WorkflowJournalStore | None = None,
         memory_context_limit: int = 20,
+        llm_planner: Any | None = None,
     ) -> None:
         self.runtime = runtime
         self.planner = planner
@@ -70,9 +71,12 @@ class MultiStepLoop:
         self.memory_storage = memory_storage
         self.journal_store = journal_store
         self.memory_context_limit = memory_context_limit
+        self.llm_planner = llm_planner
 
     def can_handle(self, goal: str) -> bool:
-        return self.planner.can_handle(goal)
+        return self.planner.can_handle(goal) or (
+            self.llm_planner is not None and self.llm_planner.can_handle(goal)
+        )
 
     def _context(self):
         return self.memory_storage.search(
@@ -272,6 +276,18 @@ class MultiStepLoop:
             for item in step_results
             if item.tool_result.status == ToolStatus.COMPLETED
         }
+
+        if plan.intent.value == "LLM_GOAL":
+            return {
+                "intent": "LLM_GOAL",
+                "steps_planned": len(plan.steps),
+                "completed_steps": len(step_results),
+                "tools": [item.tool_result.tool for item in step_results],
+                "conclusion": (
+                    "Model-planned workflow completed; every step crossed the "
+                    "registered tool registry and the permission engine."
+                ),
+            }
 
         if plan.intent.value == "GOAL_CORE_BROWSER_NAVIGATION":
             observations = [
@@ -627,6 +643,24 @@ class MultiStepLoop:
         if plan is None:
             context = self._context()
             plan = self.planner.plan(goal, memory_context=context)
+            if (
+                plan.intent is WorkflowIntent.UNSUPPORTED
+                and self.llm_planner is not None
+            ):
+                proposal = self.llm_planner.propose(
+                    goal, memory_context=context
+                )
+                self.runtime.emit(
+                    EventType.LLM_ROUTE_CONSULTED,
+                    payload={
+                        "used": proposal.plan is not None,
+                        "rejected_reason": proposal.rejected_reason,
+                        "kind": "workflow",
+                    },
+                    source="core-router",
+                )
+                if proposal.plan is not None and proposal.plan.executable:
+                    plan = proposal.plan
             if workflow_id is not None:
                 plan = replace(plan, id=workflow_id)
 

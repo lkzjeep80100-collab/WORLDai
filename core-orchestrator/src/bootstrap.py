@@ -14,7 +14,7 @@ from controller import AndroidUIController
 from core_loop import CoreLoop
 from executor import ToolExecutor
 from identity_memory import IdentityMemoryAuthorizer
-from llm_router import OllamaBrain
+from llm_router import OllamaBrain, OllamaWorkflowPlanner
 from local_tools import build_default_registry
 from terminal_tools import register_terminal_tools
 from paypal_tools import register_paypal_tools
@@ -109,6 +109,14 @@ def build_components(project_root: str | Path) -> CoreComponents:
         root / "core-orchestrator" / "state" / "workflows"
     )
     register_workflow_tools(registry, workflow_journal_store)
+    llm_planner = None
+    if os.environ.get("CORE_LLM_PLANNER", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        llm_planner = OllamaWorkflowPlanner(registry)
     workflow = MultiStepLoop(
         runtime=runtime,
         planner=MultiStepPlanner(registry),
@@ -116,6 +124,7 @@ def build_components(project_root: str | Path) -> CoreComponents:
         memory_engine=memory_engine,
         memory_storage=storage,
         journal_store=workflow_journal_store,
+        llm_planner=llm_planner,
     )
 
     return CoreComponents(
