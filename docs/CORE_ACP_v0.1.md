@@ -41,9 +41,42 @@ Unsupported methods return JSON-RPC error `-32601`. Invalid prompts return
 - `DENIED` — reported as an ACP refusal (`stopReason: "refusal"`).
 
 `session/request_permission` (interactive client-side permission menus) is
-deliberately deferred: the honest v0.1 answer reports the pause and routes
-the founder to the signed-grant flow (`APPROVE_ONCE`). This preserves the
-invariant that a menu click can never become an unsigned authorization.
+deliberately deferred in v0.1: the honest v0.1 answer reports the pause and
+routes the founder to the signed-grant flow (`APPROVE_ONCE`). This preserves
+the invariant that a menu click can never become an unsigned authorization.
+v0.2 makes the round trip available behind an explicit opt-in (below).
+
+## v0.2 — interactive permission round trip (opt-in)
+
+Launch the adapter with `--approvals` (or `CORE_ACP_APPROVALS=1`):
+
+```bash
+python3 core-acp/src/acp_agent.py --root /path/to/WORLDai \
+  --actor external:acp --approvals
+```
+
+When a prompt returns `PERMISSION_REQUIRED` and approvals are enabled:
+
+1. The adapter sends `session/request_permission` with two options,
+   `allow_once` and `reject_once`, and the pending `toolCallId`.
+2. The client's selection is still only a *choice relay*. On
+   `allow_once`, `core-acp/src/approval.py` (`FounderApproval`) mirrors the
+   exact guard rails of the task runtime's `APPROVE_ONCE` transport:
+   risk levels 2-3 only, irreversible actions always refused, material
+   fields restricted to the same allow-list, and a **signed**
+   `Authorization` with `granted_by="founder-acp-approval"` and a
+   15-minute expiry installed through the permission engine's signed
+   authorization store.
+3. CORE re-evaluates the original message once; the installed grant makes
+   the second evaluation `ALLOW` if and only if the scope matches exactly.
+4. `reject_once`, a cancelled outcome, or a failed grant are reported as
+   honest refusals (`stopReason: "refusal"`); the tool never executes.
+
+Trust model: this replicates the documented
+`founder-chat-approval` prototype — the signing key is local, so a menu
+click is treated as a founder approval exactly like the chat transport
+already does. Without the flag, v0.1 behavior is preserved and no round
+trip ever happens.
 
 ## Hermes.nvim client configuration
 

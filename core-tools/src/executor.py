@@ -35,6 +35,7 @@ class ToolExecutionResult:
     verification: str = "not-run"
     error: str | None = None
     memory_record_id: str | None = None
+    arguments: dict[str, Any] | None = None
 
 
 class ToolExecutor:
@@ -166,6 +167,7 @@ class ToolExecutor:
                 tool=definition.name,
                 status=ToolStatus.PERMISSION_REQUIRED,
                 permission=permission,
+                arguments=dict(arguments),
             )
 
         if permission.decision == PermissionDecision.DENY:

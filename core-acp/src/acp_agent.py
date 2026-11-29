@@ -11,12 +11,18 @@ Contract:
 - Only registered tools are reachable, exactly as through the CORE Bridge.
 - A PERMISSION_REQUIRED or DENIED outcome is reported honestly to the
   client; it is never auto-approved by the adapter.
+- Optionally (CORE_ACP_APPROVALS=1 or --approvals), a PERMISSION_REQUIRED
+  outcome triggers an ACP session/request_permission round trip. A client
+  selection is only a choice relay: it maps to a short-expiry signed
+  founder grant installed through the same trust model as the
+  founder-chat-approval prototype (risk 2-3, no irreversible actions).
 """
 from __future__ import annotations
 
 from pathlib import Path
 import argparse
 import json
+import os
 import sys
 from typing import Any, Callable
 
@@ -33,11 +39,16 @@ class AcpAgent:
         service: Any,
         *,
         writer: Callable[[dict[str, Any]], None] | None = None,
+        reader: Callable[[], dict[str, Any] | None] | None = None,
+        approver: Any = None,
     ) -> None:
         self.service = service
         self._writer = writer or self._stdout_writer
+        self._reader = reader
+        self._approver = approver
         self.sessions: dict[str, dict[str, Any]] = {}
         self._next_session = 1
+        self._request_seq = 0
 
     @staticmethod
     def _stdout_writer(message: dict[str, Any]) -> None:
@@ -145,6 +156,14 @@ class AcpAgent:
             raise ValueError(f"unknown session: {session_id!r}")
         text = self._prompt_text(params.get("prompt") or [])
         outcome = self.service.message(text)
+        stop_reason: StopReason = "end_turn"
+        if (
+            outcome.get("status") == "PERMISSION_REQUIRED"
+            and self._approver is not None
+        ):
+            outcome, stop_reason = self._permission_round_trip(
+                session_id, text, outcome
+            )
         rendered = self._render(outcome)
         self.notify_update(
             session_id,
@@ -153,14 +172,94 @@ class AcpAgent:
                 "contentBlock": {"type": "text", "text": rendered},
             },
         )
-        status = outcome.get("status")
-        if status == "DENIED":
-            stop_reason: StopReason = "refusal"
-        elif status == "UNSUPPORTED":
-            stop_reason = "end_turn"
-        else:
-            stop_reason = "end_turn"
-        return {"stopReason": stop_reason}
+        if stop_reason != "end_turn":
+            return {"stopReason": stop_reason}
+        if outcome.get("status") == "DENIED":
+            return {"stopReason": "refusal"}
+        return {"stopReason": "end_turn"}
+
+    def _permission_round_trip(
+        self,
+        session_id: str,
+        text: str,
+        outcome: dict[str, Any],
+    ) -> tuple[dict[str, Any], StopReason]:
+        self._request_seq += 1
+        request_id = self._request_seq
+        self.send(
+            {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "method": "session/request_permission",
+                "params": {
+                    "sessionId": session_id,
+                    "options": [
+                        {
+                            "id": "allow_once",
+                            "name": "Allow once",
+                            "kind": "allow_once",
+                        },
+                        {
+                            "id": "reject_once",
+                            "name": "Reject once",
+                            "kind": "reject_once",
+                        },
+                    ],
+                    "toolCall": {
+                        "toolCallId": str(outcome.get("route_id") or ""),
+                        "kind": "tool_call",
+                    },
+                },
+            }
+        )
+        response = self._await_client_response(request_id)
+        selection = (response.get("result") or {}).get("outcome") or {}
+        if not (
+            selection.get("outcome") == "selected"
+            and selection.get("optionId") == "allow_once"
+        ):
+            declined = {
+                **outcome,
+                "status": "DENIED",
+                "message": "permission declined by client",
+            }
+            return declined, "refusal"
+        try:
+            self._approver.approve_once(
+                outcome.get("tool"),
+                dict(outcome.get("arguments") or {}),
+                actor=getattr(self.service, "actor", "external:acp"),
+            )
+        except (PermissionError, ValueError, RuntimeError) as exc:
+            refused = {
+                **outcome,
+                "status": "DENIED",
+                "message": f"approval refused: {exc}",
+            }
+            return refused, "refusal"
+        return self.service.message(text), "end_turn"
+
+    def _await_client_response(
+        self,
+        request_id: Any,
+    ) -> dict[str, Any]:
+        cancelled: dict[str, Any] = {
+            "result": {"outcome": {"outcome": "cancelled"}}
+        }
+        if self._reader is None:
+            return cancelled
+        while True:
+            message = self._reader()
+            if message is None:
+                return cancelled
+            if not isinstance(message, dict):
+                continue
+            if message.get("id") == request_id and (
+                "result" in message or "error" in message
+            ):
+                return message
+            if message.get("method") is not None:
+                self.handle(message)
 
     @staticmethod
     def _prompt_text(blocks: list[Any]) -> str:
@@ -177,6 +276,8 @@ class AcpAgent:
     @staticmethod
     def _render(outcome: dict[str, Any]) -> str:
         lines = [f"CORE {outcome.get('status', 'UNKNOWN')}"]
+        if outcome.get("message"):
+            lines.append(outcome["message"])
         for key in ("intent", "tool"):
             if outcome.get(key):
                 lines.append(f"{key}: {outcome[key]}")
@@ -207,10 +308,18 @@ class AcpAgent:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="CORE ACP adapter v0.1 (stdio, NDJSON JSON-RPC)"
+        description="CORE ACP adapter v0.2 (stdio, NDJSON JSON-RPC)"
     )
     parser.add_argument("--root", default=".")
     parser.add_argument("--actor", default="external:acp")
+    parser.add_argument(
+        "--approvals",
+        action="store_true",
+        help=(
+            "enable interactive session/request_permission round trips "
+            "(also CORE_ACP_APPROVALS=1)"
+        ),
+    )
     args = parser.parse_args()
 
     root = Path(args.root).resolve()
@@ -232,10 +341,38 @@ def main() -> int:
 
     components = build_components(root)
     service = BridgeService(components, actor=args.actor)
-    agent = AcpAgent(service)
+
+    env_flag = os.environ.get("CORE_ACP_APPROVALS", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    approver = None
+    if args.approvals or env_flag:
+        from approval import FounderApproval
+
+        approver = FounderApproval(components)
+
+    stdin_lines = iter(sys.stdin)
+
+    def read_message() -> dict[str, Any] | None:
+        for line in stdin_lines:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                parsed = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict):
+                return parsed
+        return None
+
+    agent = AcpAgent(service, reader=read_message, approver=approver)
 
     try:
-        for line in sys.stdin:
+        for line in stdin_lines:
             output = agent.process_line(line)
             if output is not None:
                 sys.stdout.write(output + "\n")

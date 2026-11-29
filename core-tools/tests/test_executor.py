@@ -100,6 +100,7 @@ with tempfile.TemporaryDirectory() as tmp:
     plan(runtime)
     ask = guarded_executor.execute("workflow.change", arguments={"service": "service-A"})
     assert ask.status == ToolStatus.PERMISSION_REQUIRED
+    assert ask.arguments == {"service": "service-A"}
     assert counter["calls"] == 0
     assert runtime.lifecycle.state == CoreState.ASK
     print("UNAUTHORIZED TOOL NOT EXECUTED: OK")
