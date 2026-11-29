@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from controller import AndroidUIController
 from core_loop import CoreLoop
 from executor import ToolExecutor
 from identity_memory import IdentityMemoryAuthorizer
+from llm_router import OllamaBrain
 from local_tools import build_default_registry
 from terminal_tools import register_terminal_tools
 from paypal_tools import register_paypal_tools
@@ -92,12 +94,16 @@ def build_components(project_root: str | Path) -> CoreComponents:
         runtime=runtime,
         audit=audit,
     )
+    llm_brain = None
+    if os.environ.get("CORE_LLM_BRAIN", "").strip().lower() in {"1", "true", "yes", "on"}:
+        llm_brain = OllamaBrain(registry)
     loop = CoreLoop(
         runtime=runtime,
         router=BrainRouter(registry),
         executor=executor,
         memory_engine=memory_engine,
         memory_storage=storage,
+        llm_brain=llm_brain,
     )
     workflow_journal_store = WorkflowJournalStore(
         root / "core-orchestrator" / "state" / "workflows"
