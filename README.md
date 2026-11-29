@@ -68,6 +68,9 @@ bash core-identity/run_tests.sh
 
 ## For new collaborators (human or AI)
 
+Read [`AGENTS.md`](AGENTS.md) first — it defines the crew, the working rules,
+and the current mission board. Then:
+
 1. Read `docs/canonical-spec/00_README_FIRST.md` first — it defines what CORE
    is and what must never change.
 2. Read `docs/CORE_STATE.md` — current implementation state.
