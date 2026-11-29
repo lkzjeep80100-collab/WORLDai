@@ -21,6 +21,9 @@ echo
 python core-runtime/tests/test_event_journal_integrity.py
 
 echo
+python core-runtime/tests/test_checkpoint.py
+
+echo
 echo "======================================"
 echo " CORE RUNTIME: ALL TESTS PASSED"
 echo "======================================"

@@ -273,9 +273,41 @@ class EventJournal:
         )
 
     def read_all(self) -> list[CoreEvent]:
-        events: list[CoreEvent] = []
+        with self._lock:
+            return [self._decode(raw, line_number) for raw, _, line_number in self._scan_records()]
+
+    def record_hashes(self) -> list[str]:
+        """Verified per-record hashes; legacy records get a deterministic hash."""
+        with self._lock:
+            hashes: list[str] = []
+            for raw, integrity, _ in self._scan_records():
+                if integrity is not None:
+                    hashes.append(str(integrity["hash"]))
+                else:
+                    content = self._canonical(
+                        {key: raw[key] for key in self._BASE_FIELDS}
+                    )
+                    hashes.append(self._entry_hash(self.GENESIS_HASH, content))
+            return hashes
+
+    def head_state(self) -> dict[str, Any]:
+        """Verified anchor state of the journal: head hash, last event, count."""
+        with self._lock:
+            last_event_id: str | None = None
+            for raw, _, _ in self._scan_records():
+                last_event_id = str(raw["id"])
+            hashes = self.record_hashes()
+            return {
+                "head_hash": hashes[-1] if hashes else self.GENESIS_HASH,
+                "last_event_id": last_event_id,
+                "record_count": len(hashes),
+            }
+
+    def _scan_records(self) -> list[tuple[dict[str, Any], dict[str, Any] | None, int]]:
+        records: list[tuple[dict[str, Any], dict[str, Any] | None, int]] = []
         with self._lock:
             running_hash: str | None = None
+            seen_chained = False
             for segment in self._segments():
                 with segment.open(encoding="utf-8") as handle:
                     for line_number, line in enumerate(handle, start=1):
@@ -312,10 +344,15 @@ class EventJournal:
                                     f"event journal chain broken at line {line_number}"
                                 )
                             running_hash = str(integrity["hash"])
+                            seen_chained = True
                         else:
+                            if seen_chained:
+                                raise ValueError(
+                                    f"legacy event journal record after chained record at line {line_number}"
+                                )
                             running_hash = None
-                        events.append(self._decode(raw, line_number))
-        return events
+                        records.append((raw, integrity, line_number))
+        return records
 
 
 class EventBus:
