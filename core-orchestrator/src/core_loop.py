@@ -9,7 +9,7 @@ from events import EventType
 from executor import ToolExecutionResult, ToolExecutor, ToolStatus
 from lifecycle import CoreState
 from memory_engine import MemoryEngine
-from router import BrainRouter, RoutePlan
+from router import BrainRouter, RouteIntent, RoutePlan
 from runtime import CoreRuntime
 from storage import MemoryStorage
 
@@ -48,6 +48,7 @@ class CoreLoop:
         memory_engine: MemoryEngine,
         memory_storage: MemoryStorage,
         memory_context_limit: int = 20,
+        llm_brain: Any | None = None,
     ) -> None:
         if memory_context_limit < 1:
             raise ValueError("memory_context_limit must be >= 1")
@@ -57,6 +58,7 @@ class CoreLoop:
         self.memory_engine = memory_engine
         self.memory_storage = memory_storage
         self.memory_context_limit = memory_context_limit
+        self.llm_brain = llm_brain
 
     def _context(self):
         return self.memory_storage.search(status="current", limit=self.memory_context_limit)
@@ -130,6 +132,20 @@ class CoreLoop:
 
         memory_context = self._context()
         plan = self.router.route(message, memory_context=memory_context)
+        brain = "deterministic"
+        if plan.intent is RouteIntent.UNSUPPORTED and self.llm_brain is not None:
+            proposal = self.llm_brain.propose(message, memory_context=memory_context)
+            self.runtime.emit(
+                EventType.LLM_ROUTE_CONSULTED,
+                payload={
+                    "used": proposal.plan is not None,
+                    "rejected_reason": proposal.rejected_reason,
+                },
+                source="core-router",
+            )
+            if proposal.plan is not None:
+                plan = proposal.plan
+                brain = "llm"
         self.runtime.emit(
             EventType.ROUTE_SELECTED,
             payload={
@@ -138,6 +154,7 @@ class CoreLoop:
                 "tool": plan.tool_name,
                 "reason": plan.reason,
                 "memory_records_considered": plan.memory_records_considered,
+                "brain": brain,
             },
             source="core-router",
         )

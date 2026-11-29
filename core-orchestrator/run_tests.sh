@@ -13,6 +13,10 @@ echo
 
 python core-orchestrator/tests/test_core_loop.py
 echo
+python core-orchestrator/tests/test_llm_brain_wiring.py
+echo
+python core-orchestrator/tests/test_llm_planner_wiring.py
+echo
 python core-orchestrator/tests/test_multi_step.py
 echo
 python core-orchestrator/tests/test_interaction_mission.py
