@@ -47,6 +47,8 @@ invariant that a menu click can never become an unsigned authorization.
 
 ## Hermes.nvim client configuration
 
+Minimal declaration only:
+
 ```lua
 require("hermes").setup({
   agents = {
@@ -61,7 +63,23 @@ require("hermes").setup({
 -- then: hermes.connect("core")
 ```
 
-## Security invariants
+## Neovim client glue
+
+`core-acp/clients/hermes.lua` is a sample glue layer that turns hermes
+notifications into a chat buffer and maps the `PermissionRequest` event to a
+`vim.ui.select` menu. The selected option is relayed with
+`hermes.respond(requestId, optionId)` — it is a *choice relay*, not an
+authorization: risk > 0 actions still require a signed founder grant inside
+CORE.
+
+```lua
+local glue = dofile("/path/to/WORLDai/core-acp/clients/hermes.lua")
+glue.setup({ root = "/path/to/WORLDai" })
+
+-- :CoreOpen        open the CORE chat buffer
+-- :CoreConnect      connect to the CORE ACP agent
+-- :CorePrompt <msg> create a session if needed, then send the message
+```
 
 - The adapter holds no privilege: it calls `BridgeService` exactly like the
   loopback HTTP bridge does.

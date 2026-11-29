@@ -63,6 +63,7 @@ bash core-tools/run_tests.sh
 bash core-router/run_tests.sh
 bash core-orchestrator/run_tests.sh
 bash core-bridge/run_tests.sh
+bash core-acp/run_tests.sh
 bash core-identity/run_tests.sh
 ```
 
