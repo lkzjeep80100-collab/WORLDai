@@ -63,6 +63,7 @@ class BridgeService:
             actor=self.actor,
             source="core-bridge",
         )
+        permission = result.tool_result.permission if result.tool_result else None
         return {
             "status": result.status.value,
             "message": result.message,
@@ -72,6 +73,11 @@ class BridgeService:
             "memory_record_id": result.memory_record_id,
             "verification": result.tool_result.verification if result.tool_result else None,
             "result": result.tool_result.output if result.tool_result else None,
+            "permission_decision": permission.decision.value if permission else None,
+            "permission_reason": permission.reason if permission else None,
+            "permission_risk": int(permission.risk) if permission else None,
+            "permission_basis": permission.permission_basis if permission else None,
+            "arguments": result.tool_result.arguments if result.tool_result else None,
         }
 
     def _remember_tool(self, result: ToolExecutionResult) -> str:

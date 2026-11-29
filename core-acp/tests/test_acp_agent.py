@@ -162,4 +162,152 @@ assert agent.process_line("   ") is None
 assert agent.process_line("[1,2,3]") is None
 print("NDJSON FRAMING: OK")
 
+assert not [
+    m for m in sent if m.get("method") == "session/request_permission"
+]
+print("NO PERMISSION ROUND TRIP WITHOUT APPROVER (v0.1 BEHAVIOR): OK")
+
+
+class QueueService:
+    def __init__(self, outcomes) -> None:
+        self.outcomes = list(outcomes)
+        self.calls: list[str] = []
+        self.actor = "external:acp"
+
+    def message(self, text: str) -> dict:
+        self.calls.append(text)
+        return self.outcomes.pop(0)
+
+
+class StubApprover:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def approve_once(self, tool, arguments, *, actor) -> str:
+        self.calls.append((tool, arguments, actor))
+        return "auth-1"
+
+
+class FailingApprover:
+    def approve_once(self, tool, arguments, *, actor) -> str:
+        raise PermissionError("risk level not eligible")
+
+
+def permission_outcome() -> dict:
+    return {
+        "status": "PERMISSION_REQUIRED",
+        "message": "write a file",
+        "intent": "PROJECT_WRITE",
+        "tool": "workflow.change",
+        "route_id": "route-2",
+        "memory_record_id": None,
+        "verification": None,
+        "result": None,
+        "arguments": {"service": "service-A"},
+        "permission_risk": 2,
+    }
+
+
+def client_response(option_id: str) -> dict:
+    return {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+            "outcome": {"outcome": "selected", "optionId": option_id}
+        },
+    }
+
+
+def run_permission_scenario(responses, approver):
+    responses = list(responses)
+    service = QueueService([permission_outcome(), completed_outcome()])
+    local_sent: list[dict] = []
+    agent = AcpAgent(
+        service,
+        writer=local_sent.append,
+        reader=lambda: responses.pop(0) if responses else None,
+        approver=approver,
+    )
+    agent.handle({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {}})
+    result = agent.handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "session/prompt",
+            "params": {
+                "sessionId": "core-1",
+                "prompt": [{"type": "text", "text": "write a file"}],
+            },
+        }
+    )
+    return agent, service, local_sent, result
+
+
+approver = StubApprover()
+agent, service, local_sent, result = run_permission_scenario(
+    [client_response("allow_once")], approver
+)
+requests = [
+    m for m in local_sent
+    if m.get("method") == "session/request_permission"
+]
+assert len(requests) == 1
+request = requests[0]
+assert request["id"] == 1
+assert request["params"]["sessionId"] == "core-1"
+assert [
+    option["id"] for option in request["params"]["options"]
+] == ["allow_once", "reject_once"]
+assert request["params"]["toolCall"]["toolCallId"] == "route-2"
+assert approver.calls == [
+    ("workflow.change", {"service": "service-A"}, "external:acp")
+]
+assert service.calls == ["write a file", "write a file"]
+assert result["result"]["stopReason"] == "end_turn"
+final_chunk = [
+    m for m in local_sent if m.get("method") == "session/update"
+][-1]["params"]["update"]["contentBlock"]["text"]
+assert "COMPLETED" in final_chunk
+assert "WORLDai" in final_chunk
+print("ALLOW_ONCE RELAYS CHOICE, SIGNS GRANT, RETRIES ONCE: OK")
+
+agent, service, local_sent, result = run_permission_scenario(
+    [], StubApprover()
+)
+assert result["result"]["stopReason"] == "refusal"
+assert len(service.calls) == 1
+requests = [
+    m for m in local_sent
+    if m.get("method") == "session/request_permission"
+]
+assert len(requests) == 1
+last_chunk = [
+    m for m in local_sent if m.get("method") == "session/update"
+][-1]["params"]["update"]["contentBlock"]["text"]
+assert "permission declined by client" in last_chunk
+print("EOF DURING ROUND TRIP IS AN HONEST REFUSAL: OK")
+
+agent, service, local_sent, result = run_permission_scenario(
+    [client_response("reject_once")], StubApprover()
+)
+assert result["result"]["stopReason"] == "refusal"
+assert len(service.calls) == 1
+last_chunk = [
+    m for m in local_sent if m.get("method") == "session/update"
+][-1]["params"]["update"]["contentBlock"]["text"]
+assert "permission declined by client" in last_chunk
+print("REJECT_ONCE IS AN HONEST REFUSAL: OK")
+
+agent, service, local_sent, result = run_permission_scenario(
+    [client_response("allow_once")], FailingApprover()
+)
+assert result["result"]["stopReason"] == "refusal"
+assert len(service.calls) == 1
+last_chunk = [
+    m for m in local_sent if m.get("method") == "session/update"
+][-1]["params"]["update"]["contentBlock"]["text"]
+assert "approval refused" in last_chunk
+assert "risk level not eligible" in last_chunk
+print("FAILED GRANT IS REPORTED HONESTLY, NEVER RETRIED: OK")
+
 print("CORE ACP ADAPTER: ALL TESTS PASSED")

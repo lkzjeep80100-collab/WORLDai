@@ -12,6 +12,7 @@ echo "======================================"
 echo
 
 python core-acp/tests/test_acp_agent.py
+python core-acp/tests/test_approval.py
 
 echo
 echo "======================================"
