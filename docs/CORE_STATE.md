@@ -13,7 +13,7 @@ This file is operational documentation. It is **not** a canonical identity docum
 |---|---|---|
 | Identity | PASS | Canonical preservation files + presence/integrity reader |
 | Memory | PASS | Structured records, SQLite persistence, supersedes history, identity write guard |
-| Runtime | PASS | Lifecycle `SLEEP → LISTEN → THINK → PLAN → ASK → ACT → VERIFY → REMEMBER`, synchronous Event Bus plus durable JSONL event journal/replay |
+| Runtime | PASS | Lifecycle `SLEEP → LISTEN → THINK → PLAN → ASK → ACT → VERIFY → REMEMBER`, synchronous Event Bus plus durable JSONL event journal/replay; journal records form a SHA-256 hash chain verified on read, with size-based rotation, sealed-segment retention and compaction |
 | Permissions | PASS | Risk levels 0–4, `ASK ONCE THEN EXECUTE`, signed persistent grants, revocation/expiry, non-expanding scope, external-data isolation, JSONL audit |
 | Tools | PASS (v0.1) | Registry, definition-owned risk, permission gate, executor, verification, audit and runtime events |
 | Brain Router | PASS (v0.2) | Deterministic single-step routing plus adaptive Android observation and bounded visible-node screen interaction; unsupported intents do not invent actions |
@@ -84,7 +84,7 @@ The first workflow inspects `project.status`, reads `docs/CORE_STATE.md`, reads 
 ## Known limitations
 
 - The identity verifier checks presence/readability and reports hashes, but the trusted external hash root is not yet enforced by code.
-- Event delivery remains synchronous and in-process, but published events are now durably journaled to JSONL with explicit replay support; journal rotation/compaction is not implemented yet.
+- Event delivery remains synchronous and in-process, but published events are now durably journaled to JSONL with explicit replay support. The journal hash chain detects modification or removal of any retained record; deletion of the newest tail, deletion of whole oldest segments under retention, and records written before the chain existed remain undetectable by design. A determined attacker with write access can still rewrite the journal; hardware-backed trust remains the planned evolution.
 - Tool audit JSONL is append-only by convention but is not cryptographically tamper-evident.
 - Brain Router remains deterministic. It now supports WORLDai gap analysis, adaptive Android observation, and exact visible-node tap workflows, but no LLM-backed planning/routing provider is connected yet.
 - Persistent tasks can stop in `WAITING_PERMISSION`; a narrow `APPROVE_ONCE` transport now signs exact scoped grants and resumes them, but a polished first-class Android permission UI is not implemented yet.
@@ -131,5 +131,5 @@ Native Android control is live-validated and Runtime v0.2 source now adds durabl
 1. move founder authorization signing toward Android Keystore / hardware-backed trust;
 2. add a first-class in-app permission/grant UX without weakening exact scope checks;
 3. connect an LLM-backed planner behind the existing Registry → Permission → Verify boundary;
-4. add event-journal rotation/compaction and integrity protection;
+4. extend journal tamper-evidence toward an externally anchored head hash (for example a hardware- or founder-signed checkpoint) so tail truncation is also detectable;
 5. move the task supervisor from Termux toward a native Android lifecycle/boot service while keeping Termux replaceable as a worker.
