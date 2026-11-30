@@ -10,6 +10,7 @@ echo "======================================"
 echo
 
 python tools/tests/test_concierge.py
+python tools/tests/test_setup_hermes_nvim.py
 
 echo
 echo " CONCIERGE: ALL TESTS PASSED"

@@ -98,6 +98,12 @@ require("hermes").setup({
 
 ## Neovim client glue
 
+`tools/setup_hermes_nvim.sh` automates the wiring: run it once from the
+repository and it writes a lazy.nvim spec (`lua/plugins/worldai-core.lua`)
+that installs [hermes.nvim](https://github.com/Ruddickmg/hermes.nvim) and
+loads the glue with absolute paths. Non-lazy setups get the equivalent
+snippet printed instead.
+
 `core-acp/clients/hermes.lua` is a sample glue layer that turns hermes
 notifications into a chat buffer and maps the `PermissionRequest` event to a
 `vim.ui.select` menu. The selected option is relayed with
