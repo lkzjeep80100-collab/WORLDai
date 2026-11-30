@@ -6,6 +6,7 @@ local state = {
   buf = nil,
   win = nil,
   hermes = nil,
+  listeners = false,
 }
 
 local function log(line)
@@ -162,6 +163,26 @@ local function handle_event(args)
   log("[" .. tostring(args.match) .. "] " .. compact(args.data))
 end
 
+local function register_listeners()
+  if state.listeners or not state.hermes then
+    return false
+  end
+  local ok = pcall(vim.api.nvim_get_autocmds, { group = "hermes" })
+  if not ok then
+    return false
+  end
+  for event in pairs(HERMES_EVENTS) do
+    vim.api.nvim_create_autocmd("User", {
+      group = "hermes",
+      pattern = event,
+      callback = handle_event,
+    })
+  end
+  state.listeners = true
+  log("[core] listening for hermes events")
+  return true
+end
+
 function M.setup(opts)
   opts = opts or {}
   local root = opts.root
@@ -198,12 +219,18 @@ function M.setup(opts)
     )
   end
 
-  local augroup = vim.api.nvim_create_augroup("worldai-core", { clear = true })
-  vim.api.nvim_create_autocmd("User", {
-    group = augroup,
-    pattern = "*",
-    callback = handle_event,
-  })
+  local timer = vim.uv.new_timer()
+  local tries = 0
+  timer:start(0, 200, vim.schedule_wrap(function()
+    if state.listeners or tries > 150 then
+      timer:stop()
+      return
+    end
+    tries = tries + 1
+    if register_listeners() then
+      timer:stop()
+    end
+  end))
 
   vim.api.nvim_create_user_command("CoreConnect", function()
     hermes.connect("core")
