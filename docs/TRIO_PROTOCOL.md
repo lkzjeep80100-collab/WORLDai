@@ -33,25 +33,14 @@ Le dépôt GitHub reste la source de vérité : une décision qui n'existe que d
 
 ## Séparation des produits
 
-
-
 Le terme « trio » dans ce document désigne uniquement l'équipe humaine/IA qui travaille sur WORLDai.
-
-
 
 TRIO Console est un produit indépendant, dans son propre dépôt. Il n'est ni un module, ni un service, ni une dépendance de CORE ou de WORLDai.
 
-
-
 - CORE doit fonctionner sans TRIO Console.
-
 - TRIO Console doit fonctionner sans CORE ni WORLDai.
-
 - Aucun code, runtime, stockage, mémoire, secret ou système de permissions n'est partagé.
-
 - Aucune intégration n'est requise pour le fonctionnement de l'un ou l'autre produit.
-
-
 
 Ce document régit uniquement la collaboration autour du dépôt WORLDai.
 
