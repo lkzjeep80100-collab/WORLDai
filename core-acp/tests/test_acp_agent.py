@@ -81,9 +81,9 @@ updates = [
 assert updates, "expected at least one session/update notification"
 chunk = updates[-1]["params"]["update"]
 assert chunk["sessionUpdate"] == "agent_message_chunk"
-assert chunk["contentBlock"]["type"] == "text"
-assert "COMPLETED" in chunk["contentBlock"]["text"]
-assert "WORLDai" in chunk["contentBlock"]["text"]
+assert chunk["content"]["type"] == "text"
+assert "COMPLETED" in chunk["content"]["text"]
+assert "WORLDai" in chunk["content"]["text"]
 print("PROMPT STREAMS AGENT MESSAGE CHUNK: OK")
 
 unknown = agent.handle(
@@ -148,7 +148,7 @@ last_chunk = [
     m
     for m in sent
     if m.get("method") == "session/update"
-][-1]["params"]["update"]["contentBlock"]["text"]
+][-1]["params"]["update"]["content"]["text"]
 assert "PERMISSION_REQUIRED" in last_chunk
 assert "signed founder grant" in last_chunk
 assert "auto-approved" not in last_chunk
@@ -266,7 +266,7 @@ assert service.calls == ["write a file", "write a file"]
 assert result["result"]["stopReason"] == "end_turn"
 final_chunk = [
     m for m in local_sent if m.get("method") == "session/update"
-][-1]["params"]["update"]["contentBlock"]["text"]
+][-1]["params"]["update"]["content"]["text"]
 assert "COMPLETED" in final_chunk
 assert "WORLDai" in final_chunk
 print("ALLOW_ONCE RELAYS CHOICE, SIGNS GRANT, RETRIES ONCE: OK")
@@ -283,7 +283,7 @@ requests = [
 assert len(requests) == 1
 last_chunk = [
     m for m in local_sent if m.get("method") == "session/update"
-][-1]["params"]["update"]["contentBlock"]["text"]
+][-1]["params"]["update"]["content"]["text"]
 assert "permission declined by client" in last_chunk
 print("EOF DURING ROUND TRIP IS AN HONEST REFUSAL: OK")
 
@@ -294,7 +294,7 @@ assert result["result"]["stopReason"] == "refusal"
 assert len(service.calls) == 1
 last_chunk = [
     m for m in local_sent if m.get("method") == "session/update"
-][-1]["params"]["update"]["contentBlock"]["text"]
+][-1]["params"]["update"]["content"]["text"]
 assert "permission declined by client" in last_chunk
 print("REJECT_ONCE IS AN HONEST REFUSAL: OK")
 
@@ -305,7 +305,7 @@ assert result["result"]["stopReason"] == "refusal"
 assert len(service.calls) == 1
 last_chunk = [
     m for m in local_sent if m.get("method") == "session/update"
-][-1]["params"]["update"]["contentBlock"]["text"]
+][-1]["params"]["update"]["content"]["text"]
 assert "approval refused" in last_chunk
 assert "risk level not eligible" in last_chunk
 print("FAILED GRANT IS REPORTED HONESTLY, NEVER RETRIED: OK")

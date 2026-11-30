@@ -169,7 +169,7 @@ class AcpAgent:
             session_id,
             {
                 "sessionUpdate": "agent_message_chunk",
-                "contentBlock": {"type": "text", "text": rendered},
+                "content": {"type": "text", "text": rendered},
             },
         )
         if stop_reason != "end_turn":
