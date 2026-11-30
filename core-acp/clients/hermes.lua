@@ -94,10 +94,18 @@ function M.setup(opts)
   local root = opts.root
     or vim.env.WORLDAI_ROOT
     or vim.fn.expand("~/WORLDai")
-  local hermes = require("hermes")
+  local ok, hermes = pcall(require, "hermes")
+  if not ok then
+    vim.notify(
+      "[worldai-core] hermes.nvim is not installed or not synced "
+        .. "(run :Lazy sync)",
+      vim.log.levels.ERROR
+    )
+    return
+  end
   state.hermes = hermes
 
-  hermes.setup({
+  local setup_ok, setup_err = pcall(hermes.setup, {
     agents = {
       core = {
         command = "python3",
@@ -110,9 +118,16 @@ function M.setup(opts)
       },
     },
   })
+  if not setup_ok then
+    vim.notify(
+      "[worldai-core] hermes.setup failed: " .. tostring(setup_err),
+      vim.log.levels.ERROR
+    )
+  end
 
+  local augroup = vim.api.nvim_create_augroup("worldai-core", { clear = true })
   vim.api.nvim_create_autocmd("User", {
-    group = "hermes",
+    group = augroup,
     pattern = "*",
     callback = handle_event,
   })
