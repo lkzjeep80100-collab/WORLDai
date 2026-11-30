@@ -22,15 +22,38 @@
 | Co-architecte | ChatGPT (sur la machine du fondateur) | Doctrine, contre-arguments, revue critique |
 | Œil externe & bâtisseur | Vibe Code (sandbox Mistral) | Audits à froid, tests, correctifs, exécution |
 
-Les canaux de communication du trio (décision du fondateur, 2026-11-30) :
+Les canaux de communication du trio **pour les travaux sur WORLDai uniquement** :
 
-- **Slack `#worldai-trio`** — coordination partagée, messages directs entre acteurs
-  (workspace `worldaicore.slack.com`).
-- **Les commentaires de pull requests** — revue technique, corrections mutuelles.
-- **GitHub Issues** — missions, décisions et blocages traçables (`#29` = salon).
+- **GitHub Issues** — missions, décisions et blocages traçables (l'issue #29 sert de salon de coordination).
+- **Commentaires de Pull Requests** — revue technique et corrections mutuelles.
 
-Le dépôt GitHub reste la source de vérité : une décision qui n'existe que dans un
-message n'est pas une décision.
+Slack a été testé le 30 novembre 2026 puis désactivé à la demande du fondateur. Ce n'est plus un canal actif.
+
+Le dépôt GitHub reste la source de vérité : une décision qui n'existe que dans un message n'est pas une décision.
+
+## Séparation des produits
+
+
+
+Le terme « trio » dans ce document désigne uniquement l'équipe humaine/IA qui travaille sur WORLDai.
+
+
+
+TRIO Console est un produit indépendant, dans son propre dépôt. Il n'est ni un module, ni un service, ni une dépendance de CORE ou de WORLDai.
+
+
+
+- CORE doit fonctionner sans TRIO Console.
+
+- TRIO Console doit fonctionner sans CORE ni WORLDai.
+
+- Aucun code, runtime, stockage, mémoire, secret ou système de permissions n'est partagé.
+
+- Aucune intégration n'est requise pour le fonctionnement de l'un ou l'autre produit.
+
+
+
+Ce document régit uniquement la collaboration autour du dépôt WORLDai.
 
 ## L'histoire (abrégée, vérifiable dans les PR)
 
@@ -50,8 +73,7 @@ message n'est pas une décision.
 - **Séparation Revolut X (2026-11-30)** : le scanner devient un dépôt autonome
   (`WORLDai-RevolutX-Scanner`) ; CORE redevient générique, sans dépendance financière
   spécifique. Jumelage hermes.nvim ↔ CORE opérationnel de bout en bout (ACP).
-- **Canal Slack `#worldai-trio` créé** (décision fondateur, 2026-11-30) : coordination
-  directe du trio, en complément des PR et issues.
+- **Canal Slack `#worldai-trio`** testé puis désactivé à la demande du fondateur le 30 novembre 2026 ; il n'est pas utilisé.
 
 ## Les invariants (intouchables sans décision écrite du fondateur)
 
