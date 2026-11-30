@@ -45,7 +45,6 @@ function M.open()
     return
   end
   state.win = vim.api.nvim_open_win(buf, true, {
-    relative = "editor",
     split = "below",
     height = math.max(10, math.floor(vim.o.lines / 4)),
   })
