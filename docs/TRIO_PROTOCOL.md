@@ -22,8 +22,15 @@
 | Co-architecte | ChatGPT (sur la machine du fondateur) | Doctrine, contre-arguments, revue critique |
 | Œil externe & bâtisseur | Vibe Code (sandbox Mistral) | Audits à froid, tests, correctifs, exécution |
 
-Le canal de communication du trio : **les commentaires de pull requests**. Pas de
-canal direct réseau entre les machines — jamais. C'est une frontière, pas une limite.
+Les canaux de communication du trio (décision du fondateur, 2026-11-30) :
+
+- **Slack `#worldai-trio`** — coordination partagée, messages directs entre acteurs
+  (workspace `worldaicore.slack.com`).
+- **Les commentaires de pull requests** — revue technique, corrections mutuelles.
+- **GitHub Issues** — missions, décisions et blocages traçables (`#29` = salon).
+
+Le dépôt GitHub reste la source de vérité : une décision qui n'existe que dans un
+message n'est pas une décision.
 
 ## L'histoire (abrégée, vérifiable dans les PR)
 
@@ -39,6 +46,12 @@ canal direct réseau entre les machines — jamais. C'est une frontière, pas un
   documentées : erreur accidentelle oui, attaquant déterminé non — Keystore = l'évolution),
   21+5 tests, README racine, reçus financiers hors du dépôt, plafond fondateur
   `CORE_PAYPAL_MAX_PAYOUT` vérifié avant tout appel réseau.
+
+- **Séparation Revolut X (2026-11-30)** : le scanner devient un dépôt autonome
+  (`WORLDai-RevolutX-Scanner`) ; CORE redevient générique, sans dépendance financière
+  spécifique. Jumelage hermes.nvim ↔ CORE opérationnel de bout en bout (ACP).
+- **Canal Slack `#worldai-trio` créé** (décision fondateur, 2026-11-30) : coordination
+  directe du trio, en complément des PR et issues.
 
 ## Les invariants (intouchables sans décision écrite du fondateur)
 
