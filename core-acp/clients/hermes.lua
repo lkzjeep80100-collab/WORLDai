@@ -13,7 +13,8 @@ local function log(line)
   if not buf then
     return
   end
-  vim.api.nvim_buf_set_lines(buf, -1, -1, false, { tostring(line) })
+  local lines = vim.split(tostring(line), "\n", { plain = true })
+  vim.api.nvim_buf_set_lines(buf, -1, -1, false, lines)
   if state.win and vim.api.nvim_win_is_valid(state.win) then
     local last = vim.api.nvim_buf_line_count(buf)
     vim.api.nvim_win_set_cursor(state.win, { last, 0 })
@@ -48,6 +49,76 @@ function M.open()
     split = "below",
     height = math.max(10, math.floor(vim.o.lines / 4)),
   })
+end
+
+local HERMES_EVENTS = {
+  AgentImageMessage = true,
+  AgentImageThought = true,
+  AgentList = true,
+  AgentResourceLinkMessage = true,
+  AgentResourceLinkThought = true,
+  AgentResourceMessage = true,
+  AgentResourceThought = true,
+  AgentTextMessage = true,
+  AgentTextThought = true,
+  Authenticated = true,
+  AvailableCommands = true,
+  CompactionSummaryChunk = true,
+  CompactionUpdate = true,
+  ConfigOptions = true,
+  ConfigurationOption = true,
+  ConfigurationUpdated = true,
+  ConnectionInitialized = true,
+  ElicitationComplete = true,
+  FormElicitation = true,
+  LoggedOut = true,
+  ModeCurrent = true,
+  ModelConfigurations = true,
+  ModelConfigurationUpdated = true,
+  Models = true,
+  Modes = true,
+  ModeUpdated = true,
+  Notice = true,
+  PermissionRequest = true,
+  Plan = true,
+  Progress = true,
+  Prompted = true,
+  ReadTextFile = true,
+  RequestCancelled = true,
+  SessionClosed = true,
+  SessionCreated = true,
+  SessionDeleted = true,
+  SessionForked = true,
+  SessionLoaded = true,
+  SessionModelUpdated = true,
+  SessionResumed = true,
+  SessionsListed = true,
+  SessionUpdate = true,
+  TerminalAuthentication = true,
+  TerminalCreate = true,
+  TerminalExit = true,
+  TerminalKill = true,
+  TerminalOutput = true,
+  TerminalRelease = true,
+  ThoughtLevels = true,
+  ThoughtLevelUpdated = true,
+  ToolCall = true,
+  ToolCallUpdate = true,
+  UrlElicitation = true,
+  UsageUpdate = true,
+  UserImageMessage = true,
+  UserResourceLinkMessage = true,
+  UserResourceMessage = true,
+  UserTextMessage = true,
+  WriteTextFile = true,
+}
+
+local function compact(value)
+  local text = vim.inspect(value):gsub("%s+", " ")
+  if #text > 200 then
+    return text:sub(1, 200) .. "…"
+  end
+  return text
 end
 
 local function handle_event(args)
@@ -86,7 +157,10 @@ local function handle_event(args)
     return
   end
 
-  log("[" .. tostring(args.match or "event") .. "] " .. vim.inspect(args.data))
+  if not HERMES_EVENTS[args.match] then
+    return
+  end
+  log("[" .. tostring(args.match) .. "] " .. compact(args.data))
 end
 
 function M.setup(opts)
@@ -94,10 +168,18 @@ function M.setup(opts)
   local root = opts.root
     or vim.env.WORLDAI_ROOT
     or vim.fn.expand("~/WORLDai")
-  local hermes = require("hermes")
+  local ok, hermes = pcall(require, "hermes")
+  if not ok then
+    vim.notify(
+      "[worldai-core] hermes.nvim is not installed or not synced "
+        .. "(run :Lazy sync)",
+      vim.log.levels.ERROR
+    )
+    return
+  end
   state.hermes = hermes
 
-  hermes.setup({
+  local setup_ok, setup_err = pcall(hermes.setup, {
     agents = {
       core = {
         command = "python3",
@@ -110,9 +192,16 @@ function M.setup(opts)
       },
     },
   })
+  if not setup_ok then
+    vim.notify(
+      "[worldai-core] hermes.setup failed: " .. tostring(setup_err),
+      vim.log.levels.ERROR
+    )
+  end
 
+  local augroup = vim.api.nvim_create_augroup("worldai-core", { clear = true })
   vim.api.nvim_create_autocmd("User", {
-    group = "hermes",
+    group = augroup,
     pattern = "*",
     callback = handle_event,
   })
