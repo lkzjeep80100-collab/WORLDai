@@ -69,7 +69,8 @@ founder decide what becomes reality.
 | 5 | On-device validation: Bolt E4B in Termux, RAM/latency report | Loci + founder | open |
 | 6 | `core-acp/`: ACP stdio adapter so hermes.nvim can talk to CORE | Vibe Code | **merged** |
 | 6b | Neovim glue (`core-acp/clients/hermes.lua`): chat buffer + permission-choice relay | Vibe Code | **merged** |
-| 6c | Interactive permissions (`core-acp/src/approval.py`): opt-in `session/request_permission` round trip → signed 15-min founder grant | Vibe Code | in review |
+| 6c | Interactive permissions (`core-acp/src/approval.py`): opt-in `session/request_permission` round trip → signed 15-min founder grant | Vibe Code | **merged** |
+| 6d | One-command Neovim setup (`tools/setup_hermes_nvim.sh`) for the hermes glue | Vibe Code | in review |
 | 7 | Voice: local STT/TTS organs | — | queued (Phase 3) |
 
 Roadmap phases and acceptance criteria live in the crew discussion and PR
