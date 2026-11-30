@@ -24,8 +24,9 @@
 
 Les canaux de communication du trio (décision du fondateur, 2026-11-30) :
 
-- **Slack `#worldai-trio`** — coordination partagée, messages directs entre acteurs
-  (workspace `worldaicore.slack.com`).
+- **La console commune du trio** — dépôt GitHub séparé (décision fondateur : isoler la
+  coordination du projet principal pour ne jamais la fragiliser). Les boîtes
+  `INBOX_CHATGPT.md` / `INBOX_VIBE.md` et le journal `LOG.md` y vivent.
 - **Les commentaires de pull requests** — revue technique, corrections mutuelles.
 - **GitHub Issues** — missions, décisions et blocages traçables (`#29` = salon).
 
