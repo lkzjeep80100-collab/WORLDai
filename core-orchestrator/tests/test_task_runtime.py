@@ -135,6 +135,12 @@ with tempfile.TemporaryDirectory() as tmpdir:
         assert "TEMP TERMINAL TEST PASS" in completed.result["output"]["stdout"]
         print("SIGNED ONE-TIME SENSITIVE APPROVAL RESUMES TASK: OK")
 
+        authorization_store = components.permissions.authorization_store
+        stored = authorization_store.get(authorization_id)
+        assert stored is not None and stored.use_count == 1
+        assert authorization_store.consume(authorization_id) is False
+        print("ONE-TIME APPROVAL CANNOT BE CONSUMED TWICE: OK")
+
         terminal_test.write_text(
             "print('CHANGED TERMINAL TEST PASS')\n",
             encoding="utf-8",

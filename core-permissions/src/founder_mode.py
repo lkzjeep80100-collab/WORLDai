@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 import json
@@ -12,7 +13,9 @@ from permissions import Authorization, RiskLevel
 
 MODE_FILE = "founder-l2.json"
 OBJECTIVE = "founder-standing-android-l2"
+ALLOWLIST_FILE = "founder-android-allowlist.json"
 PACKAGE_RE = re.compile(r"^[A-Za-z0-9_.]{1,160}$")
+GRANT_HOURS = 24
 
 TOOL_SCOPE = {
     "android.screen.observe": ("android-ui", "observe"),
@@ -61,6 +64,46 @@ def package_requires_manual_confirmation(package: str) -> bool:
     return any(term in normalized for term in SENSITIVE_TERMS)
 
 
+def _allowlist_path(root: Path) -> Path:
+    return root / "core-permissions" / "state" / ALLOWLIST_FILE
+
+
+def allowed_android_packages(root: str | Path) -> frozenset[str]:
+    root = Path(root)
+    path = _allowlist_path(root)
+    if not path.is_file():
+        return frozenset()
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return frozenset()
+    if not isinstance(raw, list):
+        return frozenset()
+    return frozenset(
+        item for item in raw
+        if isinstance(item, str) and PACKAGE_RE.fullmatch(item)
+    )
+
+
+def set_allowed_android_packages(
+    root: str | Path,
+    packages: list[str],
+) -> frozenset[str]:
+    root = Path(root)
+    cleaned = sorted({
+        item.strip()
+        for item in packages
+        if isinstance(item, str) and PACKAGE_RE.fullmatch(item.strip())
+    })
+    path = _allowlist_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(cleaned, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return frozenset(cleaned)
+
+
 def install_exact_android_grant(
     root: str | Path,
     *,
@@ -74,6 +117,8 @@ def install_exact_android_grant(
     if tool not in TOOL_SCOPE:
         return None
     if not isinstance(package, str) or not PACKAGE_RE.fullmatch(package):
+        return None
+    if package not in allowed_android_packages(root):
         return None
     if package_requires_manual_confirmation(package):
         return None
@@ -108,7 +153,42 @@ def install_exact_android_grant(
         strategic_objective=OBJECTIVE,
         granted_by="founder",
     )
-    return store.install(authority.issue(authorization))
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(hours=GRANT_HOURS)
+    ).isoformat()
+    return store.install(
+        authority.issue(authorization, expires_at=expires_at)
+    )
+
+
+def revoke_founder_grants(root: str | Path) -> int:
+    root = Path(root)
+    store = SignedAuthorizationStore(
+        root / "core-permissions" / "data" / "authorizations.jsonl",
+        authority=AuthorizationAuthority.open_or_create(
+            root / "core-permissions" / "state" / "founder.authority.key"
+        ),
+    )
+    revoked = 0
+    for current in store.active_authorizations():
+        if current.strategic_objective == OBJECTIVE:
+            if store.revoke(current.id):
+                revoked += 1
+    return revoked
+
+
+def disable_founder_mode(root: str | Path) -> int:
+    root = Path(root)
+    path = _state_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {"enabled": False, "max_risk": int(RiskLevel.MODERATE_EXTERNAL)},
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
+    return revoke_founder_grants(root)
 
 
 def founder_mode_status(root: str | Path) -> dict[str, Any]:
@@ -117,5 +197,7 @@ def founder_mode_status(root: str | Path) -> dict[str, Any]:
         "enabled": mode_enabled(root),
         "max_risk": int(RiskLevel.MODERATE_EXTERNAL),
         "objective": OBJECTIVE,
+        "grant_hours": GRANT_HOURS,
+        "allowed_packages": sorted(allowed_android_packages(root)),
         "sensitive_packages_require_manual_confirmation": True,
     }

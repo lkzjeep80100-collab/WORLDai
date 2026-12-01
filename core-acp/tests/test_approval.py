@@ -93,8 +93,9 @@ assert authorization.actor == "external:acp"
 assert authorization.max_risk == RiskLevel.MODERATE_EXTERNAL
 assert authorization.service == "service-A"
 assert authorization.irreversible is False
+assert authorization.max_uses == 1
 assert signed["expires_at"] is not None
-print("HAPPY PATH INSTALLS SIGNED SHORT-EXPIRY GRANT: OK")
+print("HAPPY PATH INSTALLS SIGNED SHORT-EXPIRY SINGLE-USE GRANT: OK")
 
 low_risk, _ = build(risk=RiskLevel.REVERSIBLE)
 try:
