@@ -14,6 +14,7 @@ from verification import VerificationResult
 
 MAX_READ_CHARS = 100_000
 MAX_WRITE_CHARS = 500_000
+WORK_DIR = "workspace"
 SENSITIVE_NAMES = {
     ".env",
     "id_rsa",
@@ -21,8 +22,12 @@ SENSITIVE_NAMES = {
     "credentials.json",
     "secrets.json",
     "token.json",
+    "audit.jsonl",
+    "authorizations.jsonl",
+    "founder.authority.key",
 }
-SENSITIVE_SUFFIXES = {".jks", ".keystore", ".p12", ".pfx", ".pem", ".key"}
+SENSITIVE_SUFFIXES = {".jks", ".keystore", ".p12", ".pfx", ".pem", ".key", ".token", ".password", ".secret", ".authority"}
+READ_BLOCKED_DIR_NAMES = {".git", "secrets", "state", "data"}
 
 
 def _resolve_inside(root: Path, requested: str) -> Path:
@@ -43,10 +48,10 @@ def _resolve_inside(root: Path, requested: str) -> Path:
 
 def _reject_sensitive(root: Path, path: Path) -> None:
     rel = path.relative_to(root)
-    lowered = {part.lower() for part in rel.parts}
+    lowered_parts = [part.lower() for part in rel.parts]
     name = path.name.lower()
 
-    if ".git" in lowered or "secrets" in lowered:
+    if any(part in READ_BLOCKED_DIR_NAMES for part in lowered_parts):
         raise PermissionError("sensitive/internal path is not readable by file.read")
     if name in SENSITIVE_NAMES or path.suffix.lower() in SENSITIVE_SUFFIXES:
         raise PermissionError("credential-like file is not readable by file.read")
@@ -56,12 +61,18 @@ def _reject_sensitive(root: Path, path: Path) -> None:
 
 
 PROTECTED_WRITE_PREFIXES = (
-    ("core-identity", "canonical"),
-    ("docs", "canonical-spec"),
-    ("core-permissions", "state"),
-    ("core-permissions", "data"),
-    ("core-memory", "data"),
-    ("core-bridge", "state"),
+    ("core-identity",),
+    ("core-permissions",),
+    ("core-memory",),
+    ("core-tools",),
+    ("core-bridge",),
+    ("core-runtime",),
+    ("core-router",),
+    ("core-orchestrator",),
+    ("core-android",),
+    ("core-acp",),
+    ("docs",),
+    (".github",),
 )
 
 
@@ -76,6 +87,10 @@ def _reject_write_target(root: Path, path: Path) -> None:
     for prefix in PROTECTED_WRITE_PREFIXES:
         if parts[: len(prefix)] == prefix:
             raise PermissionError("protected CORE path is not writable by file.write")
+    if not parts or parts[0] != WORK_DIR:
+        raise PermissionError(
+            f"file.write is restricted to the '{WORK_DIR}/' work directory"
+        )
 
 
 def _backup_existing(root: Path, path: Path) -> str:
@@ -87,6 +102,7 @@ def _backup_existing(root: Path, path: Path) -> str:
 
 def build_default_registry(project_root: str | Path) -> ToolRegistry:
     root = Path(project_root).resolve()
+    (root / WORK_DIR).mkdir(exist_ok=True)
     registry = ToolRegistry()
 
     def project_status(args: dict[str, Any]) -> dict[str, Any]:
@@ -266,7 +282,7 @@ def build_default_registry(project_root: str | Path) -> ToolRegistry:
     registry.register(
         ToolDefinition(
             name="directory.create",
-            description="Create one non-protected directory inside WORLDai when its parent already exists.",
+            description=f"Create one directory inside the '{WORK_DIR}/' work directory when its parent already exists.",
             risk=RiskLevel.REVERSIBLE,
             affected_systems=("WORLDai", "local-filesystem"),
             handler=directory_create,
@@ -278,7 +294,7 @@ def build_default_registry(project_root: str | Path) -> ToolRegistry:
     registry.register(
         ToolDefinition(
             name="file.write",
-            description="Create or atomically replace a non-protected UTF-8 WORLDai file with optimistic hash protection and local backup.",
+            description=f"Create or atomically replace a UTF-8 file inside the '{WORK_DIR}/' work directory, with optimistic hash protection and local backup.",
             risk=RiskLevel.REVERSIBLE,
             affected_systems=("WORLDai", "local-filesystem"),
             handler=file_write,

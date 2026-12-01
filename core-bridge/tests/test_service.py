@@ -13,7 +13,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "core-bridge", "core-android", "docs",
     ):
         (root / name).mkdir(parents=True, exist_ok=True)
-    target = root / "docs" / "bridge-edit.txt"
+    (root / "workspace").mkdir(parents=True, exist_ok=True)
+    target = root / "workspace" / "bridge-edit.txt"
     target.write_text("before", encoding="utf-8")
 
     components = build_components(root)
@@ -42,7 +43,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         old_sha = hashlib.sha256(target.read_bytes()).hexdigest()
         edit = service.execute_tool("file.write", {
-            "path": "docs/bridge-edit.txt",
+            "path": "workspace/bridge-edit.txt",
             "content": "after",
             "expected_sha256": old_sha,
         })
