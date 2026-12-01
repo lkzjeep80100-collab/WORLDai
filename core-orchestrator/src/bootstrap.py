@@ -67,8 +67,8 @@ def build_components(project_root: str | Path) -> CoreComponents:
         build_android_backend(root),
         state_dir=root / "core-android" / "state",
     )
-    register_android_tools(registry, android)
-    register_interaction_tools(registry, android)
+    register_android_tools(registry, android, root)
+    register_interaction_tools(registry, android, root)
 
     authority = AuthorizationAuthority.open_or_create(
         root / "core-permissions" / "state" / "founder.authority.key"

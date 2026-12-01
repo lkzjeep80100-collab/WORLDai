@@ -24,7 +24,7 @@ from verification import VerificationResult
 
 
 PAYPAL_SERVICE = "paypal"
-PAYPAL_ACCOUNT = "loveluna8069@gmail.com"
+PAYPAL_ACCOUNT = os.environ.get("CORE_PAYPAL_ACCOUNT", "").strip()
 PAYPAL_LIVE_BASE = "https://api-m.paypal.com"
 PAYPAL_SANDBOX_BASE = "https://api-m.sandbox.paypal.com"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")

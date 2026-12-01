@@ -15,6 +15,10 @@ from authority import AuthorizationAuthority
 from authorization_store import SignedAuthorizationStore
 from executor import ToolExecutor, ToolStatus
 from lifecycle import CoreState
+import os
+
+os.environ.setdefault("CORE_PAYPAL_ACCOUNT", "loveluna8069@gmail.com")
+
 from paypal_tools import PAYPAL_ACCOUNT, register_paypal_tools
 from permissions import Authorization, PermissionEngine, RiskLevel
 from registry import ToolRegistry

@@ -129,7 +129,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
     tmp = Path(tmpdir)
     registry = ToolRegistry()
     controller = FakeController()
-    register_android_tools(registry, controller)
+    register_android_tools(registry, controller, tmp)
 
     authority = AuthorizationAuthority.open_or_create(
         tmp / "authority.key"

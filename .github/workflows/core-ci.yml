@@ -24,6 +24,9 @@ jobs:
       - name: Verify canonical identity presence
         run: python core-identity/verify.py
 
+      - name: Test identity
+        run: bash core-identity/run_tests.sh
+
       - name: Test memory
         run: bash core-memory/run_tests.sh
 

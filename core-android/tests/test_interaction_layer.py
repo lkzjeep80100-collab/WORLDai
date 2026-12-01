@@ -143,7 +143,7 @@ with tempfile.TemporaryDirectory() as tmpdir:
     tmp = Path(tmpdir)
     controller = FakeController()
     registry = ToolRegistry()
-    register_interaction_tools(registry, controller)
+    register_interaction_tools(registry, controller, tmp)
 
     authority = AuthorizationAuthority.open_or_create(
         tmp / "authority.key"
@@ -163,6 +163,9 @@ with tempfile.TemporaryDirectory() as tmpdir:
     )
 
     plan(runtime)
+    from founder_mode import set_allowed_android_packages
+
+    set_allowed_android_packages(tmp, ["com.example"])
     opened = executor.execute(
         "interaction.open",
         arguments={
