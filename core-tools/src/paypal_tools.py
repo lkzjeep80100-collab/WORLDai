@@ -565,7 +565,12 @@ class PayPalPayoutClient:
     def create_payout(self, args: dict[str, Any]) -> dict[str, Any]:
         item = _validate_payout_args(args)
         cap = self.founder_payout_cap()
-        if cap is not None and Decimal(item["amount"]) > cap:
+        if cap is None:
+            raise ValueError(
+                "CORE_PAYPAL_MAX_PAYOUT must be configured before any "
+                "real payout is allowed"
+            )
+        if Decimal(item["amount"]) > cap:
             raise ValueError(
                 f"payout amount {item['amount']} {item['currency']} exceeds founder "
                 f"cap {cap:.2f} {item['currency']} (CORE_PAYPAL_MAX_PAYOUT)"

@@ -93,8 +93,11 @@ with tempfile.TemporaryDirectory() as tmpdir:
         finally:
             del os.environ["CORE_PAYPAL_MAX_PAYOUT"]
 
-        result = client.create_payout(payout_args("10.00"))
-        assert result["accepted"] is True, result
+        try:
+            client.create_payout(payout_args("10.00"))
+            raise AssertionError("payout without cap must be rejected")
+        except ValueError as exc:
+            assert "CORE_PAYPAL_MAX_PAYOUT must be configured" in str(exc), str(exc)
     finally:
         paypal_tools.urlopen = original_urlopen
 

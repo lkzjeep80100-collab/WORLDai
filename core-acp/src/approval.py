@@ -77,6 +77,7 @@ class FounderApproval:
             action=definition.name,
             actor=actor,
             max_risk=definition.risk,
+            max_uses=1,
             amount=permission_context.get("amount"),
             destination=permission_context.get("destination"),
             service=permission_context.get("service"),

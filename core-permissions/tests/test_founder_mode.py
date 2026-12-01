@@ -12,8 +12,10 @@ for path in (
 from authority import AuthorizationAuthority
 from authorization_store import SignedAuthorizationStore
 from founder_mode import (
+    disable_founder_mode,
     install_exact_android_grant,
     mode_enabled,
+    set_allowed_android_packages,
 )
 from permissions import (
     ActionRequest,
@@ -40,6 +42,16 @@ with tempfile.TemporaryDirectory() as tmpdir:
         encoding="utf-8",
     )
     assert mode_enabled(root) is True
+
+    assert install_exact_android_grant(
+        root,
+        actor="external:chatgpt",
+        tool="android.screen.observe",
+        package="com.example.app",
+    ) is None
+    print("PACKAGE OUTSIDE THE FOUNDER ALLOWLIST IS REFUSED: OK")
+
+    set_allowed_android_packages(root, ["com.example.app"])
     authorization_id = install_exact_android_grant(
         root,
         actor="external:chatgpt",
@@ -56,6 +68,11 @@ with tempfile.TemporaryDirectory() as tmpdir:
         authority=authority,
     )
     engine = PermissionEngine(store)
+
+    stored = store.get(authorization_id)
+    assert stored is not None
+    assert stored.signed.expires_at is not None
+    print("FOUNDER GRANT CARRIES A 24H EXPIRY: OK")
 
     exact = ActionRequest(
         action="android.screen.observe",
@@ -91,5 +108,17 @@ with tempfile.TemporaryDirectory() as tmpdir:
         package="com.revolut.revolut",
     ) is None
     print("SENSITIVE PACKAGE STILL REQUIRES MANUAL CONFIRMATION: OK")
+
+    revoked = disable_founder_mode(root)
+    assert revoked >= 1
+    assert mode_enabled(root) is False
+    reloaded = SignedAuthorizationStore(
+        root / "core-permissions" / "data" / "authorizations.jsonl",
+        authority=authority,
+    )
+    assert PermissionEngine(reloaded).evaluate(exact).decision == (
+        PermissionDecision.ASK
+    )
+    print("DISABLING FOUNDER MODE REVOKES STANDING GRANTS: OK")
 
 print("FOUNDER MODE: PASS")
