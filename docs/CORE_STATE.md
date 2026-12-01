@@ -46,7 +46,10 @@ hard-coded address; webhook payee verification fails closed when unset), real
 payouts are refused unless `CORE_PAYPAL_MAX_PAYOUT` is configured, approvals
 are single-use (`max_uses=1`), and persisted receipts are HMAC-verified when
 `CORE_PAYPAL_RECEIPT_HMAC_KEY` is set — unsigned or tampered receipts are
-refused on read.
+refused on read. Android app opening (`android.app.open`,
+`interaction.open` package kind) is gated by the founder allowlist
+(`founder-android-allowlist.json`): packages outside the allowlist are
+refused at execution, on every path (direct, bridge, model-routed).
 
 ## Runtime tool events
 

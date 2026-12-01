@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 import time
 
+from founder_mode import allowed_android_packages
 from permissions import RiskLevel
 from registry import ToolDefinition, ToolRegistry
 from verification import VerificationResult
@@ -25,7 +27,15 @@ def _required_package(args: dict[str, Any]) -> str:
 def register_android_tools(
     registry: ToolRegistry,
     controller: AndroidUIController,
+    project_root: str | Path,
 ) -> None:
+    def _assert_package_allowed(package: str) -> None:
+        allowed = allowed_android_packages(project_root)
+        if package not in allowed:
+            raise ValueError(
+                "Android package is not in the founder allowlist: "
+                f"{package}"
+            )
     def foreground(args: dict[str, Any]) -> dict[str, Any]:
         if args:
             raise ValueError("android.foreground.package accepts no arguments")
@@ -108,6 +118,7 @@ def register_android_tools(
         package = args["package"]
         if not isinstance(package, str) or not package:
             raise ValueError("package must be a non-empty string")
+        _assert_package_allowed(package)
         controller.launch_package(package)
 
         # Android/HyperOS may accept the launch immediately while the

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 import time
 
+from founder_mode import allowed_android_packages
 from interaction_contract import (
     capture_package_state,
     capture_state,
@@ -29,7 +31,18 @@ def _package(args: dict[str, Any]) -> str:
     return package
 
 
-def register_interaction_tools(registry: ToolRegistry, controller) -> None:
+def register_interaction_tools(
+    registry: ToolRegistry,
+    controller,
+    project_root: str | Path,
+) -> None:
+    def _assert_package_allowed(package: str) -> None:
+        allowed = allowed_android_packages(project_root)
+        if package not in allowed:
+            raise ValueError(
+                "Android package is not in the founder allowlist: "
+                f"{package}"
+            )
     def observe(args: dict[str, Any]) -> dict[str, Any]:
         allowed = {
             "channel",
@@ -112,6 +125,7 @@ def register_interaction_tools(registry: ToolRegistry, controller) -> None:
             package = args["target_package"]
             if not isinstance(package, str) or not package:
                 raise ValueError("target_package must be non-empty")
+            _assert_package_allowed(package)
             before = controller.adb.current_package()
             controller.launch_package(package)
             deadline = time.monotonic() + 4.0

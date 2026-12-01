@@ -16,6 +16,8 @@ echo
 python core-android/tests/test_adb_client.py
 echo
 python core-android/tests/test_android_tools.py
+
+python core-android/tests/test_founder_allowlist_gate.py
 echo
 python core-android/tests/test_file_transport.py
 echo
