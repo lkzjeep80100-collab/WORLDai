@@ -38,7 +38,15 @@ Execution path:
 
 `PLAN/ASK → Tool Registry → ActionRequest → Permission Engine → ACT → Executor → VERIFY → Audit → Runtime Event → REMEMBER → LISTEN`
 
-Moderate/sensitive tools are not included in the default registry yet. There is no arbitrary shell executor, destructive tool, payment tool, publication tool or unrestricted network tool.
+Moderate/sensitive tools are registered behind explicit signed authorization.
+There is still no arbitrary shell executor, destructive tool, publication tool
+or unrestricted network tool. PayPal tools (`finance.paypal.*`) exist and stay
+founder-gated: the PayPal account comes from `CORE_PAYPAL_ACCOUNT` (no
+hard-coded address; webhook payee verification fails closed when unset), real
+payouts are refused unless `CORE_PAYPAL_MAX_PAYOUT` is configured, approvals
+are single-use (`max_uses=1`), and persisted receipts are HMAC-verified when
+`CORE_PAYPAL_RECEIPT_HMAC_KEY` is set — unsigned or tampered receipts are
+refused on read.
 
 ## Runtime tool events
 

@@ -38,6 +38,9 @@ echo
 python core-tools/tests/test_paypal_payout_cap.py
 
 echo
+python core-tools/tests/test_paypal_receipts_hmac.py
+
+echo
 echo "======================================"
 echo " CORE TOOLS: ALL TESTS PASSED"
 echo "======================================"

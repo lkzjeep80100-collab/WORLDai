@@ -3,9 +3,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+import hashlib
+import hmac
 import json
 import os
 import tempfile
+
+
+HMAC_FIELD = "hmac_sha256"
+HMAC_KEY_ENV = "CORE_PAYPAL_RECEIPT_HMAC_KEY"
+
+
+def load_receipt_hmac_key() -> str | None:
+    key = os.environ.get(HMAC_KEY_ENV, "").strip()
+    return key or None
 
 
 @dataclass(frozen=True)
@@ -39,9 +50,51 @@ class PayPalReceipt:
 
 
 class PayPalReceiptStore:
-    def __init__(self, root: str | Path) -> None:
+    def __init__(
+        self,
+        root: str | Path,
+        hmac_key: str | None = None,
+    ) -> None:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
+        if hmac_key is None:
+            hmac_key = load_receipt_hmac_key()
+        self.hmac_key = (hmac_key or "").strip() or None
+
+    def _canonical_payload(
+        self,
+        payload: dict[str, Any],
+    ) -> str:
+        unsigned = {
+            key: value for key, value in payload.items()
+            if key != HMAC_FIELD
+        }
+        return json.dumps(
+            unsigned,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+
+    def _sign(self, payload: dict[str, Any]) -> str:
+        assert self.hmac_key is not None
+        return hmac.new(
+            self.hmac_key.encode("utf-8"),
+            self._canonical_payload(payload).encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def _verify(self, payload: dict[str, Any]) -> None:
+        if self.hmac_key is None:
+            return
+        signature = payload.get(HMAC_FIELD)
+        if not isinstance(signature, str) or not hmac.compare_digest(
+            signature,
+            self._sign(payload),
+        ):
+            raise ValueError(
+                "PayPal receipt failed HMAC verification"
+            )
 
     def _path(self, event_id: str) -> Path:
         safe = "".join(
@@ -56,7 +109,9 @@ class PayPalReceiptStore:
         path = self._path(event_id)
         if not path.exists():
             return None
-        return json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        self._verify(payload)
+        return payload
 
     def save(self, receipt: PayPalReceipt) -> dict[str, Any]:
         path = self._path(receipt.event_id)
@@ -65,6 +120,8 @@ class PayPalReceiptStore:
             return existing
 
         payload = receipt.as_dict()
+        if self.hmac_key is not None:
+            payload[HMAC_FIELD] = self._sign(payload)
         fd, tmp_name = tempfile.mkstemp(
             prefix=".paypal-receipt-",
             suffix=".json",
@@ -90,9 +147,9 @@ class PayPalReceiptStore:
     def list_receipts(self) -> list[dict[str, Any]]:
         results = []
         for path in sorted(self.root.glob("*.json")):
-            results.append(
-                json.loads(path.read_text(encoding="utf-8"))
-            )
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            self._verify(payload)
+            results.append(payload)
         return results
 
 

@@ -79,3 +79,14 @@ and the current mission board. Then:
    require a documented baseline regeneration in the same commit.
 4. Money flows (PayPal) stay founder-approved: no autonomous financial
    decision by CORE. Discussion history lives in the pull requests.
+
+## Money-flow environment variables
+
+PayPal tools read their configuration from the environment; nothing sensitive
+is hard-coded:
+
+| Variable | Required for | Effect when missing |
+|---|---|---|
+| `CORE_PAYPAL_ACCOUNT` | receive/send tools | PayPal account empty; webhook payee verification fails closed |
+| `CORE_PAYPAL_MAX_PAYOUT` | `finance.paypal.send.payout` | any real payout is refused |
+| `CORE_PAYPAL_RECEIPT_HMAC_KEY` | receipt integrity (recommended) | persisted receipts stay unsigned; with the key set, unsigned or tampered receipts are refused on read |
